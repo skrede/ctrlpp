@@ -4,7 +4,7 @@
 // @cite mayne2000 -- Mayne et al., "Constrained model predictive control: Stability and optimality", 2000
 // @cite rawlings2017 -- Rawlings et al., "Model Predictive Control: Theory, Computation, and Design", 2017
 // @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Def. 10.7, p. 190; Defs. 10.20-10.21, p. 205 (invariant sets)
-// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 10.4, Alg. 10.4, p. 205; Def. 10.14, p. 196 (pre-image recursion)
+// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 10.4, Alg. 10.4, p. 205; Sec. 10.3, Def. 10.14, p. 196 (pre-image recursion)
 
 #include "ctrlpp/mpc/terminal_set.h"
 #include "ctrlpp/mpc/terminal_cost.h"

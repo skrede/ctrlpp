@@ -76,7 +76,7 @@ $$
 A rotation can be described by an axis $\hat{e} \in \mathbb{R}^3$ with
 $\lVert \hat{e} \rVert = 1$ and an angle $\theta \in [0, \pi]$. The rotation
 vector $\phi = \theta \hat{e} \in \mathbb{R}^3$ is a minimal (3-parameter)
-representation [1, Sec. 7.2.3, Eqs. (7.11)--(7.12); Sec. 8.1.3].
+representation [1, Sec. 7.2.3, p. 242; Eqs. (7.11)--(7.12), p. 244; Sec. 8.1.3].
 
 The axis is undefined when $\theta = 0$, but the rotation vector itself is
 $\phi = 0$ there and the exponential map is smooth through it. The rotation
