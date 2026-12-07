@@ -2,7 +2,7 @@
 #define HPP_GUARD_CTRLPP_CONTROL_PID_PERFORMANCE_H
 
 // @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Sec. 4.9, Eqs. (4.49)-(4.52), pp. 128-129
-// @cite hagglund1995 -- Hagglund, "A control-loop performance monitor", 1995 (oscillation detection)
+// @cite visioli2006 -- Visioli, "Practical PID Control", 2006, Sec. 8.4.1, Eqs. (8.65)-(8.67), pp. 223-224 (oscillation detection; the book tests x >= n_lim, here x > n_lim)
 
 #include "ctrlpp/control/pid_config.h"
 #include "ctrlpp/control/pid_policies.h"

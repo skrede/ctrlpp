@@ -2,6 +2,7 @@
 #define HPP_GUARD_CTRLPP_CONTROL_MRAC_POLICIES_H
 
 // @cite slotine1991 -- Slotine & Li, "Applied Nonlinear Control", 1991, Ch. 8
+// @cite narendra2005 -- Narendra & Annaswamy, "Stable Adaptive Systems", 2005, Sec. 8.3.3(d), Eq. (8.16); Sec. 8.4.1(d), Eq. (8.33) (e1-modification; unnormalized here)
 
 namespace ctrlpp
 {

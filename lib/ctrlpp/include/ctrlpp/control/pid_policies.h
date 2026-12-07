@@ -147,7 +147,7 @@ struct perf_assessment
     {
         std::array<Scalar, N> amplitude{};          // error units; required by oscillation_detect
         std::array<Scalar, N> ultimate_frequency{}; // rad/s; required by oscillation_detect
-        // @cite hagglund1995 -- Hagglund, "A control-loop performance monitor", 1995 (n_lim, via hagglund2002 Sec. 2.1)
+        // @cite visioli2006 -- Visioli, "Practical PID Control", 2006, Sec. 8.4.1, p. 224 (n_lim)
         Scalar load_count_limit{10};
         // @cite hagglund1995 -- T_sup = 5 n_lim T_u, in ultimate periods (via hagglund2002 Sec. 2.1)
         Scalar supervision_periods{50};

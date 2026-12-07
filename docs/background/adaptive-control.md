@@ -91,7 +91,7 @@ moves in the correct direction regardless of the unknown input gain magnitude.
 In continuous time the Lyapunov argument guarantees that the tracking error
 tends to zero and the parameters remain bounded, but does not guarantee
 convergence of $\theta_x$ and $\theta_r$ to their ideal values unless a
-persistence of excitation condition is satisfied [2, Ch. 4, pp. 153--162]. The
+persistence of excitation condition is satisfied [2, Secs. 3.4 and 6.5.2]. The
 per-sample form inherits that argument only under the assumptions the
 [mrac reference](../api/control/mrac.md#limitations) lists.
 
@@ -132,7 +132,7 @@ $\epsilon_0$ rather than to zero.
 #### Sigma-Modification
 
 Sigma-modification adds a leaky integrator term that continuously pulls
-the adaptive parameters toward zero [3, Ch. 8, pp. 412--418]:
+the adaptive parameters toward zero [3, Sec. 8.4.1(a), Eq. (8.4.11); Sec. 8.5.2, Thm. 8.5.1, Eq. (8.5.26)]:
 
 $$
 \theta_{x,k+1} = \theta_{x,k} - \gamma_x \, \mathrm{sgn}(b_p) \, b_m \, e_k \, x_k - \sigma \, \theta_{x,k}
@@ -152,7 +152,7 @@ non-zero steady-state tracking error proportional to $\sigma$.
 
 e-modification scales the leakage term by the magnitude of the tracking
 error, so that leakage is active only when the error is significant
-[2, Ch. 8, pp. 385--392]:
+[2, Sec. 8.3.3(d), Eq. (8.16); Sec. 8.4.1(d), Eq. (8.33)]:
 
 $$
 \theta_{x,k+1} = \theta_{x,k} - \gamma_x \, \mathrm{sgn}(b_p) \, b_m \, e_k \, x_k - \delta \, |e_k| \, \theta_{x,k}
