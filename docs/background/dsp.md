@@ -35,8 +35,8 @@ $$
 Key properties [1, Sec. 10.5, Eq. (10.71), p. 767; Eq. (10.72), p. 768; Eq. (10.81), p. 771]:
 
 - **Linearity**: $a \cdot x_1[n] + b \cdot x_2[n] \longleftrightarrow a X_1(z) + b X_2(z)$
-- **Time delay**: $x[n-k] \longleftrightarrow z^{-k} X(z)$, for a sequence that is zero for $n < 0$ [1, Sec. 10.9, Table 10.3, p. 793]
-- **Convolution**: $x_1[n] * x_2[n] \longleftrightarrow X_1(z) \cdot X_2(z)$
+- **Time delay**: $x[n-k] \longleftrightarrow z^{-k} X(z)$, for a sequence that is zero for $n < 0$ [1, Sec. 10.9, Table 10.3, p. 793; Eqs. (10.146)--(10.148), p. 795]
+- **Convolution**: $x_1[n] * x_2[n] \longleftrightarrow X_1(z) \cdot X_2(z)$, for sequences that are zero for $n < 0$ [1, Sec. 10.9, Eq. (10.138), p. 793]
 
 The transfer function of a discrete linear system relates the Z-transforms of
 output and input:
@@ -122,7 +122,7 @@ built from its own coefficients.
 
 The bilinear (Tustin) transform maps a continuous-time transfer function
 $H(s)$ to discrete time $H(z)$ via the substitution
-[4, Sec. 7.2.2, Eqs. (7.18) and (7.26)]:
+[4, Sec. 7.2.2, Eq. (7.18), p. 504]:
 
 $$
 s = \frac{2}{T_s} \cdot \frac{z - 1}{z + 1}
@@ -134,7 +134,8 @@ discrete poles) and maps the entire imaginary axis to the unit circle.
 ### Frequency Warping
 
 The bilinear transform introduces a nonlinear frequency mapping between
-analog frequency $\omega_a$ and digital frequency $\omega_d$:
+analog frequency $\omega_a$ and digital frequency $\omega_d$
+[4, Sec. 7.2.2, Eq. (7.26), p. 505]:
 
 $$
 \omega_a = \frac{2}{T_s} \tan\!\left(\frac{\omega_d T_s}{2}\right)
@@ -176,7 +177,7 @@ FIR disadvantages:
 ## Cascading
 
 Higher-order filters are built by cascading biquad sections in series
-[1, Sec. 10.8.1, p. 784]:
+[4, Sec. 6.3.2, Eq. (6.30), pp. 390--391], [1, Sec. 10.8.1, p. 784]:
 
 $$
 H(z) = \prod_{i=1}^{L} H_i(z)
