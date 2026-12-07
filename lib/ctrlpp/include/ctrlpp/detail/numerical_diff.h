@@ -5,8 +5,8 @@
 // round-off O(eps / h) over h gives h ~ eps^(1/3), with total error ~ eps^(2/3). Each stencil rounds
 // h to the nearest representable difference (temp = x_j + h; h = temp - x_j), so the applied
 // perturbation is exact in floating point.
-// @cite fornberg1988 -- Fornberg, "Generation of finite difference formulas on arbitrarily spaced grids", Math. Comp. 51:184, 1988
-// @cite nocedal2006  -- Nocedal & Wright, "Numerical Optimization", 2nd ed., 2006, Sec. 8.1 (central-scheme FD step h = eps^(1/3)*scale; representable-h rounding p. 196)
+// @cite nocedal1999  -- Nocedal & Wright, "Numerical Optimization", 1999, Sec. 7.1, Eq. (7.7), p. 168; Exercise 7.1, p. 189 (central-scheme FD step h ~ eps^(1/3))
+// @cite nocedal2006  -- Nocedal & Wright, "Numerical Optimization", 2nd ed., 2006, Sec. 8.1 (representable-h rounding p. 196)
 
 #include "ctrlpp/detail/numerical_jacobians.h"
 

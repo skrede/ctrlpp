@@ -3,7 +3,8 @@
 
 // Central-difference Jacobians of fixed-size Eigen callables, allocation-free, with the step
 // h = cbrt(eps) * max(1, |x_j|) rounded to a representable difference.
-// @cite nocedal2006  -- Nocedal & Wright, "Numerical Optimization", 2nd ed., 2006, Sec. 8.1 (central-scheme FD step h = eps^(1/3)*scale; representable-h rounding p. 196)
+// @cite nocedal1999  -- Nocedal & Wright, "Numerical Optimization", 1999, Sec. 7.1, Eq. (7.7), p. 168; Exercise 7.1, p. 189 (central-scheme FD step h ~ eps^(1/3))
+// @cite nocedal2006  -- Nocedal & Wright, "Numerical Optimization", 2nd ed., 2006, Sec. 8.1 (representable-h rounding p. 196)
 
 #include "ctrlpp/types.h"
 
