@@ -151,7 +151,8 @@ $$
 
 3. Extract $(A, B, C, D)$ from the identified subspace using least-squares.
    The matrices are unique up to a similarity transformation
-   [3, Sec. 9.6]. ctrlpp takes $C$ as the first block row of the estimated
+   [3, Sec. 9.2.2, pp. 298--299; Sec. 9.2.4.3, pp. 306--307; Sec. 9.6.1, p. 329].
+   ctrlpp takes $C$ as the first block row of the estimated
    $\mathcal{O}_i$, solves the shift relation for $A$, and then fits $B$,
    $D$ and the initial state $x_0$ in one least-squares problem, so the record
    need not start at rest.
@@ -205,7 +206,10 @@ $$
 
   Measures the percentage of output variance explained by the model; 100 is
   a perfect fit. Both variances are taken about their own means with
-  $N - 1$ degrees of freedom.
+  $N - 1$ degrees of freedom. This is a variant of the VAF of
+  [3, Sec. 10.4.3, Eq. (10.22), p. 383], which uses uncentered mean squares
+  and clips the result at 0%; ctrlpp's value is not clipped and can be
+  negative.
 
 Always validate on data not used for identification (cross-validation) to
 detect overfitting.

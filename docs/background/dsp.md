@@ -3,8 +3,7 @@
 Digital signal processing (DSP) encompasses the mathematical tools and
 algorithms for manipulating discrete-time signals. In control systems, DSP
 techniques are used for noise filtering, derivative estimation, and signal
-conditioning of sensor measurements before they enter the control loop
-[1, Ch. 1, pp. 1--20].
+conditioning of sensor measurements before they enter the control loop.
 
 This page covers the fundamental building blocks: the Z-transform, IIR and
 FIR filters, the biquad structure, and the bilinear transform for converting
@@ -16,26 +15,27 @@ A discrete-time signal $x[n]$ is a sequence of values indexed by integer $n$.
 The fundamental difference from continuous-time signals is that information
 exists only at the sample instants $n T_s$, where $T_s$ is the sampling
 period and $f_s = 1/T_s$ is the sampling frequency
-[1, Ch. 2, pp. 69--78].
+[1, Sec. 1.1.1, p. 4; Sec. 7.1.1, p. 516].
 
 The Nyquist-Shannon sampling theorem states that a band-limited signal can be
 perfectly reconstructed from its samples if $f_s > 2 f_{\max}$, where
-$f_{\max}$ is the highest frequency component [1, Sec. 7.2, pp. 514--520].
+$f_{\max}$ is the highest frequency component
+[1, Sec. 7.1.1, p. 518; Sec. 7.2, pp. 522--523].
 
 ## Z-Transform
 
 The Z-transform maps a discrete-time signal to a complex-valued function of
 $z$, analogous to the Laplace transform for continuous-time signals
-[1, Ch. 10, pp. 732--770]:
+[1, Sec. 10.0, p. 741; Sec. 10.9, Eq. (10.125), p. 790]:
 
 $$
 X(z) = \sum_{n=0}^{\infty} x[n] \, z^{-n}
 $$
 
-Key properties [1, Sec. 10.3, pp. 746--752]:
+Key properties [1, Sec. 10.5, Eq. (10.71), p. 767; Eq. (10.72), p. 768; Eq. (10.81), p. 771]:
 
 - **Linearity**: $a \cdot x_1[n] + b \cdot x_2[n] \longleftrightarrow a X_1(z) + b X_2(z)$
-- **Time delay**: $x[n-k] \longleftrightarrow z^{-k} X(z)$
+- **Time delay**: $x[n-k] \longleftrightarrow z^{-k} X(z)$, for a sequence that is zero for $n < 0$ [1, Sec. 10.9, Table 10.3, p. 793]
 - **Convolution**: $x_1[n] * x_2[n] \longleftrightarrow X_1(z) \cdot X_2(z)$
 
 The transfer function of a discrete linear system relates the Z-transforms of
@@ -52,7 +52,7 @@ $|z| < 1$.
 
 Infinite Impulse Response (IIR) filters use both feedforward (past inputs)
 and feedback (past outputs) terms. A general IIR filter of order $N$ has
-transfer function [1, Ch. 10, pp. 770--780]:
+transfer function [1, Sec. 10.7.3, Eqs. (10.105)--(10.106), pp. 780--781; Sec. 2.4.2, pp. 121--123]:
 
 $$
 H(z) = \frac{\sum_{k=0}^{M} b_k z^{-k}}{1 + \sum_{k=1}^{N} a_k z^{-k}}
@@ -87,9 +87,8 @@ $$
 ### Direct Form II Transposed
 
 The Direct Form II Transposed (DF2T) implementation uses only two state
-variables per section, providing good numerical properties
-[1, Sec. 10.6, pp. 780--785]. `biquad::process` implements exactly these three
-updates:
+variables per section [4, Sec. 6.4, Eq. (6.44)]. `biquad::process` implements
+exactly these three updates:
 
 $$
 y[n] = b_0 \, x[n] + s_1[n]
@@ -123,7 +122,7 @@ built from its own coefficients.
 
 The bilinear (Tustin) transform maps a continuous-time transfer function
 $H(s)$ to discrete time $H(z)$ via the substitution
-[1, Sec. 10.7, pp. 790--798]:
+[4, Sec. 7.2.2, Eqs. (7.18) and (7.26)]:
 
 $$
 s = \frac{2}{T_s} \cdot \frac{z - 1}{z + 1}
@@ -156,7 +155,7 @@ gap $1 + a_1 + a_2$; see [biquad](../api/dsp/biquad.md).
 
 Finite Impulse Response (FIR) filters use only feedforward terms (no
 feedback). An FIR filter of order $M$ computes
-[1, Ch. 10, pp. 768--770]:
+[4, Sec. 6.5.1, Eq. (6.46)]:
 
 $$
 y[n] = \sum_{k=0}^{M} h_k \, x[n-k]
@@ -177,7 +176,7 @@ FIR disadvantages:
 ## Cascading
 
 Higher-order filters are built by cascading biquad sections in series
-[1, Sec. 10.6, p. 785]:
+[1, Sec. 10.8.1, p. 784]:
 
 $$
 H(z) = \prod_{i=1}^{L} H_i(z)
@@ -196,12 +195,13 @@ Chebyshev Type I section has the prototype poles
 $-\sinh v \sin\theta_k \pm j \cosh v \cos\theta_k$, with
 $v = \operatorname{asinh}(1/\varepsilon)/\text{Order}$ and
 $\varepsilon = \sqrt{10^{r/10} - 1}$ for a ripple of $r$ dB. Its DC gain is set
-to $1/\sqrt{1 + \varepsilon^2}$, so the passband peaks at 0 dB.
+to $1/\sqrt{1 + \varepsilon^2}$, so the passband peaks at 0 dB
+[4, Sec. 7.3; App. B.1, Eq. (B.3); App. B.2, Eqs. (B.4), (B.5) and (B.7)--(B.9)].
 
 ## Frequency Response
 
 The frequency response of a discrete filter is obtained by evaluating on the
-unit circle $z = e^{j\omega T_s}$ [1, Sec. 10.5, pp. 776--780]:
+unit circle $z = e^{j\omega T_s}$ [1, Sec. 10.1, p. 742; Sec. 5.3.1, p. 373; Sec. 5.3.4, p. 375]:
 
 $$
 H(e^{j\omega T_s}) = \frac{b_0 + b_1 e^{-j\omega T_s} + b_2 e^{-2j\omega T_s}}{1 + a_1 e^{-j\omega T_s} + a_2 e^{-2j\omega T_s}}
@@ -221,3 +221,6 @@ magnitude is symmetric about $f_s/2$.
 Coefficients," 2005.
 
 [3] N. S. Nise, "Control Systems Engineering," 7th ed., Wiley, 2015.
+
+[4] A. V. Oppenheim and R. W. Schafer, "Discrete-Time Signal Processing,"
+3rd ed., Pearson, 2010.

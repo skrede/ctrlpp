@@ -2,7 +2,7 @@
 #define HPP_GUARD_CTRLPP_SYSID_FIT_METRICS_H
 
 // @cite ljung1999 -- Ljung, "System Identification: Theory for the User", 2nd ed., 1999, Ch. 16 (Model validation)
-// @cite vanoverscheedemoor1996 -- Van Overschee & De Moor, "Subspace Identification for Linear Systems", 1996 (VAF in subspace ID literature)
+// @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 10.4.3, Eq. (10.22), p. 383 (VAF; the code computes a variant)
 
 #include "ctrlpp/types.h"
 #include "ctrlpp/expected.h"

@@ -107,7 +107,7 @@ moesp_lq_result<typename Derived1::Scalar> moesp_projection(const Eigen::MatrixB
     return {O_i, Y_future, U_future, i, j};
 }
 
-// @cite verhaegen2007 -- A from the shift relation Gamma_shifted = Gamma_trunc * A
+// @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.2.2, Eq. (9.10), p. 299 (A from the shift relation)
 template <typename Scalar, std::size_t NX>
 Matrix<Scalar, NX, NX> extract_system_A(const Eigen::MatrixX<Scalar>& Gamma, Eigen::Index ny)
 {
@@ -133,7 +133,7 @@ struct moesp_input_response
     Vector<Scalar, NX> x0;
 };
 
-// @cite verhaegen2007 -- the initial state is estimated jointly with B and D:
+// @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.2.4.3, Eqs. (9.23)-(9.25), pp. 306-307 (x0, B, D jointly):
 // row t of the regression is [C X_t, u_t, C A^t], with X_{t+1} = A X_t + u_t I.
 template <typename Scalar, std::size_t NX, typename Derived1, typename Derived2>
 moesp_input_response<Scalar, NX> recover_initial_state_and_BD(

@@ -64,7 +64,7 @@ expected<void, sysid_error> check_moesp_record(const Eigen::MatrixBase<Derived1>
     return {};
 }
 
-// @cite verhaegen2007 -- Gamma = U_1 S_1^{1/2} from the SVD of the projection
+// @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.2.2, p. 299 (Gamma = U_1 S_1^{1/2} from the SVD)
 template <std::size_t NX, typename Scalar>
 expected<moesp_subspace<Scalar>, sysid_error> moesp_observability(const Eigen::MatrixX<Scalar>& O_i)
 {
