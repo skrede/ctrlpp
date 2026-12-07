@@ -89,7 +89,7 @@ Scalar bspline_basis(std::int32_t i, std::int32_t p, Scalar t, std::vector<Scala
     return left + right;
 }
 
-// Clamped knots: p + 1 copies of each end time, interior knots by the knot averaging of Piegl & Tiller, Sec. 9.2.1, Eq. (9.8)
+// Clamped knots: p + 1 copies of each end time, interior knots by the knot averaging Piegl & Tiller recommend, Sec. 9.2.1, Eq. (9.8)
 // u_{j+p} = (1/p) sum_{i=j}^{j+p-1} t_i.
 template <int Degree, typename Scalar>
 inline std::vector<Scalar> averaged_knots(std::vector<Scalar> const& times)
