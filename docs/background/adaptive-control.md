@@ -152,7 +152,9 @@ non-zero steady-state tracking error proportional to $\sigma$.
 
 e-modification scales the leakage term by the magnitude of the tracking
 error, so that leakage is active only when the error is significant
-[2, Sec. 8.3.3(d), Eq. (8.16); Sec. 8.4.1(d), Eq. (8.33)]:
+[2, Sec. 8.3.3(d), Eq. (8.16); Sec. 8.4.1(d), Eq. (8.33)]. Eq. (8.33) is the normalized
+form on the augmented error; ctrlpp applies the unnormalized form to the state tracking
+error, with the leakage scaled by its weighted norm:
 
 $$
 \theta_{x,k+1} = \theta_{x,k} - \gamma_x \, \mathrm{sgn}(b_p) \, b_m \, e_k \, x_k - \delta \, |e_k| \, \theta_{x,k}
