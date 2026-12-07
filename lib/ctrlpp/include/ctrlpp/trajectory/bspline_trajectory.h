@@ -3,8 +3,8 @@
 
 // @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for
 // Automatic Machines and Robots", 2008, Sec. 4.5
-// @cite deboor2001 -- de Boor, "A Practical Guide to Splines", Springer, 2001 (de Boor evaluation algorithm)
-// @cite piegl1997 -- Piegl & Tiller, "The NURBS Book", 2nd ed., 1997, Ch. 2-3 (B-spline basis and knot averaging)
+// @cite deboor2001 -- de Boor, "A Practical Guide to Splines", Springer, 2001, Ch. X, Eqs. (24)-(26), pp. 124-126 (de Boor evaluation algorithm)
+// @cite piegl1997 -- Piegl & Tiller, "The NURBS Book", 2nd ed., 1997, Sec. 2.2, Eq. (2.5), p. 50; Sec. 3.3, Eq. (3.4), p. 94; Sec. 9.2.1, Eq. (9.8), p. 365
 
 #include "ctrlpp/trajectory/trajectory_types.h"
 #include "ctrlpp/trajectory/trajectory_segment.h"

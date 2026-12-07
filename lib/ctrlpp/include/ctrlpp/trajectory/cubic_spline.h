@@ -4,7 +4,7 @@
 // C2 cubic spline interpolation in the velocity formulation: one tridiagonal system for the knot velocities.
 // @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for
 // Automatic Machines and Robots", 2008, Sec. 4.4, eq. (4.10)-(4.11)
-// @cite deboor2001 -- de Boor, "A Practical Guide to Splines", Springer, 2001 (canonical reference for cubic-spline interpolation)
+// @cite deboor2001 -- de Boor, "A Practical Guide to Splines", Springer, 2001, Ch. IV, Eq. (12), p. 43; Eq. (16), p. 44 (interpolation in the slopes; complete and natural ends)
 
 #include "ctrlpp/trajectory/trajectory_types.h"
 #include "ctrlpp/trajectory/trajectory_segment.h"

@@ -78,7 +78,7 @@ Scalar bspline_basis(std::int32_t i, std::int32_t p, Scalar t, std::vector<Scala
     Scalar right{0};
 
     auto const denom_left = U[static_cast<std::size_t>(i + p)] - U[static_cast<std::size_t>(i)];
-    // 0/0 := 0, Piegl & Tiller Eq. 2.5; outside the lower basis' support the ratio may overflow, so skip it.
+    // 0/0 := 0, Piegl & Tiller Eq. 2.5, p. 51; outside the lower basis' support the ratio may overflow, so skip it.
     if(auto const lower = bspline_basis(i, p - 1, t, U); denom_left != Scalar{0} && lower != Scalar{0})
         left = (t - U[static_cast<std::size_t>(i)]) / denom_left * lower;
 
@@ -89,7 +89,7 @@ Scalar bspline_basis(std::int32_t i, std::int32_t p, Scalar t, std::vector<Scala
     return left + right;
 }
 
-// Clamped knots: p + 1 copies of each end time, interior knots by de Boor's averaging
+// Clamped knots: p + 1 copies of each end time, interior knots by the knot averaging of Piegl & Tiller, Sec. 9.2.1, Eq. (9.8)
 // u_{j+p} = (1/p) sum_{i=j}^{j+p-1} t_i.
 template <int Degree, typename Scalar>
 inline std::vector<Scalar> averaged_knots(std::vector<Scalar> const& times)

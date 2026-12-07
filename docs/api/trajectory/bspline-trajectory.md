@@ -77,7 +77,7 @@ ctrlpp::expected<bspline_trajectory<Scalar, Degree>, spline_error> make_bspline_
     std::vector<Scalar> const& positions);
 ```
 
-Constructs a B-spline that passes through all waypoints at the given parameter values. Generates a clamped knot vector over `[times.front(), times.back()]` using de Boor's averaging method and solves the collocation system N * P = Q for the control points with a column-pivoting Householder QR. `Degree` is not deducible from the arguments, so both template arguments are written: `make_bspline_interpolation<double, 3>(times, positions)`.
+Constructs a B-spline that passes through all waypoints at the given parameter values. Generates a clamped knot vector over `[times.front(), times.back()]` using the knot averaging of Piegl and Tiller (*The NURBS Book*, 2nd ed., Sec. 9.2.1, Eq. (9.8), p. 365) and solves the collocation system N * P = Q for the control points with a column-pivoting Householder QR. `Degree` is not deducible from the arguments, so both template arguments are written: `make_bspline_interpolation<double, 3>(times, positions)`.
 
 Rejections, checked in order:
 
