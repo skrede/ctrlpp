@@ -4,7 +4,7 @@
 // The characteristic polynomial, highest degree first, as the monic product of the real linear and quadratic
 // factors of the eigenvalues of a balanced copy: the balance is an exact power-of-two similarity, and the QR
 // algorithm computes the eigenvalues backward stably.
-// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 7.5 (QR algorithm)
+// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 7.5.6, p. 391 (QR algorithm); Sec. 7.5.7, p. 392 (balancing)
 
 #include "ctrlpp/detail/diagonal_balance.h"
 

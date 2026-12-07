@@ -4,7 +4,7 @@
 // The acceptance rule every continuous Riccati path applies to its returned matrix, against the caller's own
 // Hamiltonian: the residual within a counted rounding bound, and the closed-loop spectrum strictly in the open left
 // half-plane. It is kept apart from every path so the result contract has one definition whatever the method.
-// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 7.5
+// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 7.5.6, p. 391
 
 #include "ctrlpp/detail/quasi_triangular.h"
 #include "ctrlpp/detail/riccati_solution.h"

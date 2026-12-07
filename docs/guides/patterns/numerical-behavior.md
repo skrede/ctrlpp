@@ -590,8 +590,8 @@ of the same form `max(c N eps, N denorm_min)` with `N` counted from the
 arithmetic that forms it (an entry of `R^T R` is an `n`-term inner product). Within
 the bound the input is projected onto the group: `R` is replaced by its
 orthogonal polar factor, the nearest orthogonal matrix in the Frobenius norm
-(Higham, "Computing the Polar Decomposition with Applications", SIAM J. Sci.
-Stat. Comput. 7(4), 1986), and the translation of a rigid transform is kept.
+(Higham, *Accuracy and Stability of Numerical Algorithms*, 2nd ed., 2002,
+Sec. 19.10, p. 377), and the translation of a rigid transform is kept.
 Anything else is refused with a typed error; a reflection, `det R = -1`, is
 structure, not drift.
 

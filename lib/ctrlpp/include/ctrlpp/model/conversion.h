@@ -4,7 +4,7 @@
 // Controllable canonical form one way; characteristic polynomials from the eigenvalues of a diagonally
 // balanced matrix the other.
 // @cite kailath1980 -- Kailath, "Linear Systems", 1980, Ch. 2-3
-// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 7.5 (QR algorithm, backward stable)
+// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 7.5.6, p. 391 (QR algorithm, backward stable)
 // @cite lapack_dgebal : Reference LAPACK SRC/dgebal.f phase 2 algorithm (balancing)
 
 #include "ctrlpp/model/state_space.h"

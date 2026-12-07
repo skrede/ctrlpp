@@ -88,7 +88,7 @@ inline void set_ellipsoidal_bounds(Eigen::VectorX<Scalar>& l, Eigen::VectorX<Sca
     auto D = eig.eigenvalues();
     // Inscribed box of {x : x^T P x <= alpha} in P's eigenbasis y = V^T x: |y_i| <= sqrt(alpha / (NX lambda_i)) keeps
     // sum_i lambda_i y_i^2 <= alpha. An eigenvalue within the eigensolver's rounding floor of zero (Golub and Van Loan,
-    // 4th ed., Sec. 8.1) is a null direction of P, along which the set is open for every alpha >= 0.
+    // 4th ed., Sec. 8.1.2, Cor. 8.1.6, p. 442; Sec. 8.3.5, p. 464) is a null direction of P, along which the set is open for every alpha >= 0.
     for(Eigen::Index i = 0; i < nx; ++i)
     {
         Scalar bound = D(i) <= floor ? std::numeric_limits<Scalar>::infinity() : std::sqrt(s.alpha / (Scalar{nx} * D(i)));

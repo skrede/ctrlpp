@@ -4,7 +4,7 @@
 // @cite simon2006 -- Simon, "Optimal State Estimation", 2006, Sec. 5.5, p. 140
 // @cite higham1988 -- Higham, "Computing a nearest symmetric positive semidefinite matrix", Linear Algebra Appl. 103, 1988
 // @cite higham2002 -- Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed., 2002, Sec. 2.12, Eq. (2.8), and Sec. 3.1
-// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 8.1 (symmetric eigenvalue perturbation)
+// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 8.1.2, Thm 8.1.5 and Cor. 8.1.6, p. 442 (symmetric eigenvalue perturbation)
 
 #include <Eigen/Core>
 #include <Eigen/Cholesky>
@@ -70,9 +70,10 @@ struct covariance_sqrt_result
 
 // The unpivoted lower Cholesky factor squares back to P exactly; a pivoted LDLT's L*sqrt(D) would
 // reconstruct a symmetric permutation of P instead. A P that is not positive definite is repaired
-// to the nearest symmetric positive definite matrix (@cite higham1988) by clamping its eigenvalues
-// up to `floor_factor * N * eps * max|P_ij|`, the order of the symmetric eigensolver's backward
-// error (Weyl perturbation bound, @cite golub2013, Sec. 8.1), and `repaired` reports it.
+// by clamping its eigenvalues up to `floor_factor * N * eps * max|P_ij|`, which gives the nearest symmetric matrix,
+// in the Frobenius norm, whose eigenvalues are at least that floor (for a zero floor, the nearest positive
+// semidefinite matrix, @cite higham1988). The floor is the order of the symmetric eigensolver's backward error
+// (eigenvalue perturbation bound, @cite golub2013, Sec. 8.1.2, Cor. 8.1.6, p. 442; Sec. 8.3.5, p. 464), and `repaired` reports it.
 template <typename Scalar, int N>
 inline covariance_sqrt_result<Scalar, N> covariance_sqrt(const Eigen::Matrix<Scalar, N, N>& P, Scalar floor_factor = Scalar{1})
 {
@@ -101,7 +102,7 @@ struct psd_decomposition_result
 // -rounding_bound(N, max|M_ij|, floor_factor): the relative term is covariance_sqrt's floor, within
 // which a computed eigenvalue is indistinguishable from zero, and the absolute term keeps the floor
 // from collapsing to zero for a subnormal-scale M. A non-finite spectrum is not PSD.
-// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 8.1
+// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 8.1.2, Cor. 8.1.6, p. 442; Sec. 8.3.5, p. 464
 template <typename Scalar, int N>
 inline psd_decomposition_result<Scalar, N> psd_decomposition(const Eigen::Matrix<Scalar, N, N>& M, Scalar floor_factor = Scalar{1})
 {

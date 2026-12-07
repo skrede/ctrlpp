@@ -20,7 +20,7 @@ namespace ctrlpp::detail
 // is c_n = n gamma_{n+1} / (1 - gamma_{n+1}), gamma_k = k u / (1 - k u). The evaluation, the norm's included, carries
 // m = ceil(n^2 / 2) + 7 roundings, so dividing by 1 - (m + 1) u leaves tau strictly above that bound.
 // @cite higham2002 -- Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed., 2002, Thm 10.7 (p. 200), Lemma 3.1
-// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 8.1 (Weyl)
+// @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 8.1.2, Cor. 8.1.6, p. 442 (eigenvalue perturbation bound)
 template <typename Scalar, int N>
 Scalar cholesky_completion_shift(Scalar frobenius, Scalar largest_diagonal)
 {
