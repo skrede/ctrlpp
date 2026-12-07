@@ -161,7 +161,7 @@ bool certifies_facet(
 }
 
 // A row is a facet exactly when NX of its tight vertices are affinely independent in its hyperplane: for each NX of them the offsets are
-// projected onto it and sigma_{NX-1} is compared with the Frobenius bound of their forward errors (@cite golub2013, Sec. 8.6.2, Cor. 8.6.2, p. 487), so no badly located vertex can veto.
+// projected onto it and sigma_{NX-1} is compared with the Frobenius bound of their forward errors (@cite golub2013, Cor. 8.6.2, p. 487), so no badly located vertex can veto.
 template <typename Scalar, std::size_t NX>
 bool spans_facet(const polytope_row<Scalar, NX>& row, const std::vector<std::size_t>& tight, const std::vector<polytope_vertex<Scalar, NX>>& vertices)
 {
