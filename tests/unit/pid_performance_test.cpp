@@ -113,12 +113,12 @@ auto load_rate_after(const std::vector<int>& loads, std::size_t n,
     return x;
 }
 
-// One-based index of the first load whose x exceeds n_lim, or 0 if none does.
+// One-based index of the first load whose x reaches n_lim, or 0 if none does.
 auto first_load_over_limit(const std::vector<int>& loads, detector_knobs knobs) -> std::size_t
 {
     const double gamma = forgetting_per_step(knobs.supervision_periods);
     for(std::size_t n = 1; n <= loads.size(); ++n)
-        if(load_rate_after(loads, n, gamma) > knobs.load_count_limit)
+        if(load_rate_after(loads, n, gamma) >= knobs.load_count_limit)
             return n;
     return 0;
 }

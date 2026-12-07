@@ -30,7 +30,7 @@ ctrlpp::perf_assessment<ctrlpp::IAE, ctrlpp::oscillation_detect>  // mixed
 |-------|------|---------|-------------|
 | `amplitude` | `std::array<Scalar, NY>` | `{}` (zeros, refused) | `a`, in error units: the lower limit of an oscillation amplitude worth reporting, at the ultimate frequency. Hagglund suggests 1% of the signal range [2, Sec. 2.1]. Zero is the unset value and is refused. |
 | `ultimate_frequency` | `std::array<Scalar, NY>` | `{}` (zeros, refused) | `omega_u`, in rad/s: the loop's ultimate frequency, for example from a relay autotuning experiment. Zero is the unset value and is refused. |
-| `load_count_limit` | `Scalar` | `10` | `n_lim`: the weighted load count above which a channel is oscillating [2, Sec. 2.1]. The same default, `n_lim = 10`, is in [3, Sec. 8.4.1, p. 224], whose test is `x >= n_lim`. |
+| `load_count_limit` | `Scalar` | `10` | `n_lim`: the limit on the weighted load count `x` [2, Sec. 2.1]. A channel is oscillating while `x >= n_lim`, the test of [3, Sec. 8.4.1, p. 224], which gives the same default `n_lim = 10`. |
 | `supervision_periods` | `Scalar` | `50` | The supervision window `T_sup` in ultimate periods `T_u = 2*pi/omega_u`. The published window is `T_sup = 5 * n_lim * T_u` [1], [2, Sec. 2.1], so the default 50 belongs to the default `n_lim = 10`: changing `load_count_limit` means changing this field too if the published coupling is to be kept. |
 
 `create()` and `set_params()` refuse an `amplitude` or `ultimate_frequency` component that is not positive and finite with `pid_config_error::missing_oscillation_parameters`, and a `load_count_limit` or `supervision_periods` that is not positive and finite with `pid_config_error::invalid_oscillation_supervision`.

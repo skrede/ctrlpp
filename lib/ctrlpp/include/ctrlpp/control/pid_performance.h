@@ -2,7 +2,7 @@
 #define HPP_GUARD_CTRLPP_CONTROL_PID_PERFORMANCE_H
 
 // @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Sec. 4.9, Eqs. (4.49)-(4.52), pp. 128-129
-// @cite visioli2006 -- Visioli, "Practical PID Control", 2006, Sec. 8.4.1, Eqs. (8.65)-(8.67), pp. 223-224 (oscillation detection; the book tests x >= n_lim, here x > n_lim)
+// @cite visioli2006 -- Visioli, "Practical PID Control", 2006, Sec. 8.4.1, Eqs. (8.65)-(8.67), pp. 223-224 (oscillation detection, x >= n_lim)
 
 #include "ctrlpp/control/pid_config.h"
 #include "ctrlpp/control/pid_policies.h"
@@ -75,7 +75,7 @@ public:
     {
         using PA = detail::find_policy_t<perf_assessment, Policies...>;
         static_assert(detail::perf_has_metric_v<oscillation_detect, PA>, "oscillation_detect not in perf_assessment pack");
-        return (m_load_rate.array() > cfg.template policy<PA>().load_count_limit).any();
+        return (m_load_rate.array() >= cfg.template policy<PA>().load_count_limit).any();
     }
 
     void reset()

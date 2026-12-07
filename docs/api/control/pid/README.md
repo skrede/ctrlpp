@@ -270,7 +270,7 @@ Returns the accumulated value of a performance metric. `Metric` must be one of t
 bool oscillating() const;
 ```
 
-Returns true while the weighted load-disturbance count `x` exceeds `load_count_limit` in any channel. It is a query of the current state, not a latch: it clears by itself as `x` decays. Under a sustained oscillation that holds `x` near the limit it toggles at roughly the half-period cadence; apply hysteresis to `metric<oscillation_detect>()` for a steady signal.
+Returns true while the weighted load-disturbance count `x` reaches or exceeds `load_count_limit` in any channel. It is a query of the current state, not a latch: it clears by itself as `x` decays. Under a sustained oscillation that holds `x` near the limit it toggles at roughly the half-period cadence; apply hysteresis to `metric<oscillation_detect>()` for a steady signal.
 
 ### reset_metrics (requires `perf_assessment`)
 
