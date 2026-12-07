@@ -290,7 +290,7 @@ struct nulled_state
     Scalar velocity;
 };
 
-// @cite biagiotti2008 -- Sec. 4.6.1: a replan first brings the acceleration to zero at the jerk limit.
+// A replan first brings the acceleration to zero at the jerk limit.
 template <typename Scalar>
 auto null_acceleration(limit_set<Scalar> const& limits, ctrlpp::trajectory_point<Scalar, 1> const& point) -> nulled_state<Scalar>
 {

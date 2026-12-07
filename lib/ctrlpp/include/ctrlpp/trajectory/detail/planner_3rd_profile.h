@@ -39,7 +39,7 @@ protected:
 
     using planner_3rd_double_s<Scalar>::planner_3rd_double_s;
 
-    // Variable-structure approach: a nonzero acceleration is first nulled by a jerk phase, and a double-S is then
+    // A nonzero acceleration is first nulled by a jerk phase, and a double-S is then
     // planned from the resulting state at zero acceleration.
     // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.4, p.79-93
     void compute_profile()

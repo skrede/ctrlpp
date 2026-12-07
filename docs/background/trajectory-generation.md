@@ -193,14 +193,13 @@ points, by de Boor's algorithm rather than by summing basis functions.
 ## Online Trajectory Generation
 
 Online (real-time) trajectory generation computes trajectories on-the-fly in
-response to changing targets, enabling reactive motion
-[1, Sec. 4.6, pp. 208--209].
+response to changing targets, enabling reactive motion.
 
 ### Third-Order Online Planner
 
-A third-order online planner limits velocity, acceleration, and jerk
-[1, Sec. 4.6.1, p. 209]. When the target changes, it plans a double-S
-profile from the current kinematic state $(q, \dot{q}, \ddot{q})$ to the
+A third-order online planner limits velocity, acceleration, and jerk.
+When the target changes, it plans a double-S profile [1, Sec. 3.4,
+pp. 79--93] from the current kinematic state $(q, \dot{q}, \ddot{q})$ to the
 target at rest; between target changes each sample evaluates that plan.
 
 The plan is a sequence of constant-jerk phases:

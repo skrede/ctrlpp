@@ -1,7 +1,6 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_ONLINE_PLANNER_3RD_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_ONLINE_PLANNER_3RD_H
 
-// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 4.6.1
 // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.4, pp. 79-93 (double S profile)
 
 #include "ctrlpp/trajectory/trajectory_types.h"
@@ -19,7 +18,6 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2008 -- Sec. 4.6.1
 template <ctrlpp_floating_scalar Scalar>
 class online_planner_3rd : private detail::planner_3rd_evaluation<Scalar>
 {
@@ -41,7 +39,6 @@ public:
         Scalar acceleration_settle_tol = static_cast<Scalar>(1e-9);
     };
 
-    // @cite biagiotti2008 -- Sec. 4.6.1
     static ctrlpp::expected<online_planner_3rd, trajectory_error> create(config const& cfg)
     {
         if(!std::isfinite(cfg.v_max) || cfg.v_max <= Scalar{0})
@@ -59,7 +56,6 @@ public:
         return online_planner_3rd{unchecked_t{}, cfg};
     }
 
-    // @cite biagiotti2008 -- Sec. 4.6.1
     ctrlpp::expected<void, trajectory_error> update(Scalar target)
     {
         if(!std::isfinite(target))
