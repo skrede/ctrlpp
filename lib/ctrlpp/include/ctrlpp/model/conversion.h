@@ -3,7 +3,7 @@
 
 // Controllable canonical form one way; characteristic polynomials from the eigenvalues of a diagonally
 // balanced matrix the other.
-// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Ch. 2-3
+// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Ch. 2, Secs. 2.1.2, 2.2.1 and 2.2.4
 // @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 7.5.6, p. 391 (QR algorithm, backward stable)
 // @cite lapack_dgebal : Reference LAPACK SRC/dgebal.f phase 2 algorithm (balancing)
 
@@ -114,8 +114,8 @@ ctrlpp::expected<std::array<Scalar, NX + 1>, conversion_error> transfer_numerato
 
 }
 
-// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 2.1 (controllable canonical form)
-// @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015, Ch. 7
+// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 2.1.2, Fig. 2.1-4, p. 39; Sec. 2.2.1, Eqs. (2.2-2)-(2.2-3), p. 50 (controller form, state order reversed)
+// @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015, Sec. 7.4.1, Eqs. (7.13a,b), pp. 446-447 (control canonical form, state order reversed)
 template <typename Scalar, std::size_t NumDeg, std::size_t DenDeg>
     requires(NumDeg <= DenDeg)
 ctrlpp::expected<continuous_state_space<Scalar, DenDeg, 1, 1>, conversion_error> tf2ss(const transfer_function<Scalar, NumDeg, DenDeg>& tf)

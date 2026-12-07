@@ -4,8 +4,8 @@
 // Each predicate answers whether the property is provable from the matrices it reads, so a NaN or an
 // infinity in any of them is a negative answer; the finiteness guards are exact, with no tolerance.
 // @cite anderson1990 -- Anderson & Moore, "Optimal Control: Linear Quadratic Methods", 1990
-// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 2.4 / Sec. 3.4 (Kalman rank tests)
-// @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015, Ch. 3 (stability criteria)
+// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 6.2.1, Eqs. (6.2-12) and (6.2-16), pp. 354-356 (Kalman rank tests)
+// @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015, Sec. 3.6.2, Eq. (3.89), p. 149 (stability criteria)
 
 #include "ctrlpp/model/state_space.h"
 
@@ -33,7 +33,7 @@ std::array<std::complex<Scalar>, NX> poles(const discrete_state_space<Scalar, NX
     return detail::spectrum<Scalar, NX>(sys.A);
 }
 
-// @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015, Ch. 3 (Hurwitz criterion)
+// @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015, Sec. 3.6.2, Eq. (3.89), p. 149; Sec. 7.4.2, Eq. (7.55), p. 459 (poles of A in the open LHP)
 template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY>
 bool is_stable(const continuous_state_space<Scalar, NX, NU, NY>& sys)
 {
@@ -69,7 +69,7 @@ bool is_stable(const discrete_state_space<Scalar, NX, NU, NY>& sys)
     return true;
 }
 
-// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 2.4 (Kalman rank test)
+// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 6.2.1, Eqs. (6.2-15)-(6.2-16), pp. 355-356 (Kalman rank test)
 template <typename Scalar, std::size_t NX, std::size_t NU>
 bool is_controllable(const Matrix<Scalar, NX, NX>& A, const Matrix<Scalar, NX, NU>& B)
 {
@@ -93,7 +93,7 @@ bool is_controllable(const Matrix<Scalar, NX, NX>& A, const Matrix<Scalar, NX, N
     return Eigen::FullPivLU<Matrix<Scalar, NX, NX * NU>>(C).rank() == Eigen::Index(NX);
 }
 
-// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 3.4 (dual Kalman rank test)
+// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 6.2.1, Eqs. (6.2-3) and (6.2-12), pp. 353-354; Sec. 2.3.2, p. 90 (dual Kalman rank test)
 template <typename Scalar, std::size_t NX, std::size_t NY>
 bool is_observable(const Matrix<Scalar, NX, NX>& A, const Matrix<Scalar, NY, NX>& C)
 {

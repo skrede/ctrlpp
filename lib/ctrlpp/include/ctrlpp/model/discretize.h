@@ -1,7 +1,6 @@
 #ifndef HPP_GUARD_CTRLPP_MODEL_DISCRETIZE_H
 #define HPP_GUARD_CTRLPP_MODEL_DISCRETIZE_H
 
-// @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015
 // @cite astrom1997 -- Astrom & Wittenmark, "Computer-Controlled Systems: Theory and Design", 3rd ed., 1997, Ch. 2 and Ch. 8
 
 #include "ctrlpp/model/state_space.h"

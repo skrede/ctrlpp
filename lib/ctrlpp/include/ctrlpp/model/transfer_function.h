@@ -1,8 +1,8 @@
 #ifndef HPP_GUARD_CTRLPP_MODEL_TRANSFER_FUNCTION_H
 #define HPP_GUARD_CTRLPP_MODEL_TRANSFER_FUNCTION_H
 
-// @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015
-// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Ch. 2 (rational transfer functions)
+// @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015, Sec. 3.1.8, Eq. (3.56), p. 111
+// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 2.2.4, Eqs. (2.2-42)-(2.2-45), pp. 68-69 (rational transfer functions)
 
 #include <array>
 #include <cstddef>

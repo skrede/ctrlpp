@@ -39,7 +39,7 @@ bool match_conjugate(const std::array<std::complex<Scalar>, N>& poles, std::arra
 }
 
 // A real-coefficient polynomial has roots that are real or come in complex-conjugate pairs.
-// @cite franklin2015 -- Franklin, Powell & Emami-Naeini, "Feedback Control of Dynamic Systems", 2015, Ch. 7
+// @cite franklin2015 -- Franklin, Powell & Emami-Naeini, "Feedback Control of Dynamic Systems", 2015, Sec. 7.4.1, p. 453 (poles of a real system come in conjugate pairs)
 template <typename Scalar, std::size_t N>
 bool validate_conjugate_pairs(const std::array<std::complex<Scalar>, N>& poles, Scalar conj_tol_scale = Scalar{2} * Scalar{N})
 {

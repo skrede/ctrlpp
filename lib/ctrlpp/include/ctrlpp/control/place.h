@@ -4,7 +4,7 @@
 // Ackermann's formula K = e_n^T C_ctrl^{-1} alpha(A): transform (A, B) into controller canonical form, assign the
 // desired characteristic polynomial alpha(s), and transform the gain back.
 // @cite astrom1997 -- Astrom & Wittenmark, "Computer-Controlled Systems: Theory and Design", 1997, Sec. 4.3, Eq. (4.14), p. 126
-// @cite franklin2015 -- Franklin, Powell & Emami-Naeini, "Feedback Control of Dynamic Systems", 2015, Ch. 7 (Ackermann's formula)
+// @cite franklin2015 -- Franklin, Powell & Emami-Naeini, "Feedback Control of Dynamic Systems", 2015, Sec. 7.5.1, Eq. (7.88), p. 469 (Ackermann's formula)
 
 #include "ctrlpp/control/place_types.h"
 
@@ -104,7 +104,7 @@ ctrlpp::expected<Eigen::Matrix<Scalar, int(NU), int(NX)>, place_error> place(con
     }
 }
 
-// @cite franklin2015 -- Franklin, Powell & Emami-Naeini, "Feedback Control of Dynamic Systems", 2015, Ch. 7 (observer/regulator duality)
+// @cite franklin2015 -- Franklin, Powell & Emami-Naeini, "Feedback Control of Dynamic Systems", 2015, Sec. 7.7.1, Table 7.1, pp. 494-495 (observer/regulator duality)
 template <typename Scalar, std::size_t NX, std::size_t NY>
 ctrlpp::expected<Eigen::Matrix<Scalar, int(NX), int(NY)>, place_error> place_observer(const Eigen::Matrix<Scalar, int(NX), int(NX)>& A, const Eigen::Matrix<Scalar, int(NY), int(NX)>& C,
         const std::array<std::complex<Scalar>, NX>& desired_poles, Scalar conj_tol_scale = Scalar{2} * Scalar{NX})

@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_ESTIMATION_LUENBERGER_H
 #define HPP_GUARD_CTRLPP_ESTIMATION_LUENBERGER_H
 
-// @cite luenberger1971 -- Luenberger, "An Introduction to Observers", 1971
+// @cite antsaklis2006 -- Antsaklis & Michel, "Linear Systems", 2006, Sec. 4.3.D, Eqs. (3.28)-(3.35), pp. 360-361 (current estimator)
 
 #include "ctrlpp/estimation/observer_policy.h"
 
