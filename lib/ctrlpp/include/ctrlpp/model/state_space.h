@@ -2,6 +2,7 @@
 #define HPP_GUARD_CTRLPP_MODEL_STATE_SPACE_H
 
 // @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 2.2.1, Eqs. (2.2-14a,b), pp. 52-53 (state-space realization)
+// @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 2.3.3, Eq. (2.3-11), p. 91 (discrete time); Sec. 6.2.1, p. 353 (multivariable {A, B, C})
 
 #include "ctrlpp/types.h"
 
