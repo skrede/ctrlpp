@@ -43,7 +43,7 @@ class argmin_solver;
 | Tag | argmin policy | Constraints it takes |
 |-----|---------------|----------------------|
 | `argmin_slsqp` | `kraft_slsqp_policy<>`, Kraft's SLSQP | equalities, inequalities, bounds |
-| `argmin_nw_sqp` | `nw_sqp_policy<>`, the line-search SQP of Nocedal and Wright (*Numerical Optimization*, 1st ed., 1999, Sec. 18.6, Alg. 18.3, pp. 545-546) | equalities, inequalities, bounds |
+| `argmin_nw_sqp` | `nw_sqp_policy<>`, a line-search SQP based on Nocedal and Wright (*Numerical Optimization*, 1st ed., 1999, Sec. 18.6, Alg. 18.3, pp. 545-546); it takes the multipliers from the QP subproblem instead of a least-squares estimate, and adds an l1 merit function, bound projection and a second-order correction | equalities, inequalities, bounds |
 | `argmin_nw_sqp_static<NV>` | `nw_sqp_policy<double, NV>` | as `argmin_nw_sqp` |
 | `argmin_filter_slsqp` | `filter_slsqp_policy<>`, SLSQP with filter acceptance in place of the merit function | equalities, inequalities, bounds |
 | `argmin_filter_nw_sqp` | `filter_nw_sqp_policy<>`, the Nocedal and Wright SQP with filter acceptance | equalities, inequalities, bounds |
