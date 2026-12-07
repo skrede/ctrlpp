@@ -1,8 +1,8 @@
 #ifndef HPP_GUARD_CTRLPP_MODEL_CONVERSION_H
 #define HPP_GUARD_CTRLPP_MODEL_CONVERSION_H
 
-// Controllable canonical form one way; characteristic polynomials from the eigenvalues of a diagonally
-// balanced matrix the other.
+// Kailath's controller form with the states in reverse order (the bottom-companion controllable canonical form) one way;
+// characteristic polynomials from the eigenvalues of a diagonally balanced matrix the other.
 // @cite kailath1980 -- Kailath, "Linear Systems", 1980, Ch. 2, Secs. 2.1.2, 2.2.1 and 2.2.4
 // @cite golub2013 -- Golub & Van Loan, "Matrix Computations", 4th ed., 2013, Sec. 7.5.6, p. 391 (QR algorithm, backward stable)
 // @cite lapack_dgebal : Reference LAPACK SRC/dgebal.f phase 2 algorithm (balancing)

@@ -1,6 +1,6 @@
 # conversion
 
-Conversion between transfer function and state-space representations. `tf2ss` produces the bottom-companion (phase-variable) controllable canonical form; `ss2tf` forms both polynomials from the eigenvalues of a diagonally balanced matrix. Both operate on SISO systems and both are fallible: an input they cannot convert is refused with a `conversion_error`, never returned as a result with infinities or a wrong polynomial.
+Conversion between transfer function and state-space representations. `tf2ss` produces the bottom-companion (phase-variable) controllable canonical form, which is Kailath's controller form with the states in reverse order; `ss2tf` forms both polynomials from the eigenvalues of a diagonally balanced matrix. Both operate on SISO systems and both are fallible: an input they cannot convert is refused with a `conversion_error`, never returned as a result with infinities or a wrong polynomial.
 
 ## Header and Alias
 

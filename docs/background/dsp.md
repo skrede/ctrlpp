@@ -14,8 +14,8 @@ continuous-time filter designs to discrete time.
 A discrete-time signal $x[n]$ is a sequence of values indexed by integer $n$.
 The fundamental difference from continuous-time signals is that information
 exists only at the sample instants $n T_s$, where $T_s$ is the sampling
-period and $f_s = 1/T_s$ is the sampling frequency
-[1, Sec. 1.1.1, p. 4; Sec. 7.1.1, p. 516].
+period and $\omega_s = 2\pi/T_s$ is the sampling frequency in rad/s
+[1, Sec. 1.1.1, p. 4; Sec. 7.1.1, p. 516]; in hertz it is $f_s = 1/T_s$.
 
 The Nyquist-Shannon sampling theorem states that a band-limited signal can be
 perfectly reconstructed from its samples if $f_s > 2 f_{\max}$, where
