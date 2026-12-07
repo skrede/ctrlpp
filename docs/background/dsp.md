@@ -185,9 +185,11 @@ $$
 
 A fourth-order Butterworth low-pass filter, for example, is two cascaded
 second-order sections ($L = 2$). Cascading is numerically more robust than
-implementing a single high-order transfer function, because the poles of a
-second-order section are far less sensitive to coefficient rounding than the
-roots of a high-order polynomial.
+implementing a single high-order transfer function. Each root of a high-order
+polynomial depends on every one of its coefficients, and tightly clustered
+roots are very sensitive to coefficient rounding; a cascade realizes each pole
+pair, and each zero pair, independently of the others
+[4, Sec. 6.8.1, pp. 422--423].
 
 ctrlpp builds even-order cascades only, `make_butterworth<Order>` and
 `make_chebyshev1<Order>`. A Butterworth section $k$ has

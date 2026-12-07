@@ -116,6 +116,7 @@ ctrlpp::expected<std::array<Scalar, NX + 1>, conversion_error> transfer_numerato
 
 // @cite kailath1980 -- Kailath, "Linear Systems", 1980, Sec. 2.1.2, Fig. 2.1-4, p. 39; Sec. 2.2.1, Eqs. (2.2-2)-(2.2-3), p. 50 (controller form, strictly proper part, states reversed)
 // @cite franklin2015 -- Franklin et al., "Feedback Control of Dynamic Systems", 2015, Sec. 7.4.1, Eqs. (7.13a,b), p. 446 (control canonical form, strictly proper part, states reversed)
+// @cite antsaklis2006 -- Antsaklis & Michel, "Linear Systems", 2006, Exercise 2.61, pp. 202-203 (proper H(s): D = lim H(s), controller form of H(s) - D)
 template <typename Scalar, std::size_t NumDeg, std::size_t DenDeg>
     requires(NumDeg <= DenDeg)
 ctrlpp::expected<continuous_state_space<Scalar, DenDeg, 1, 1>, conversion_error> tf2ss(const transfer_function<Scalar, NumDeg, DenDeg>& tf)
