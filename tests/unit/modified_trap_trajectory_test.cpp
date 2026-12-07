@@ -4,7 +4,7 @@
 /// The profile uses cycloidal acceleration ramps instead of step changes,
 /// producing smoother motion with reduced vibration excitation.
 ///
-/// @cite biagiotti2009 -- Sec. 3.7, p.119-122
+/// @cite biagiotti2008 -- Sec. 3.7, p.119-122
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>

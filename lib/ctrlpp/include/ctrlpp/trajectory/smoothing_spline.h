@@ -3,7 +3,7 @@
 
 // Cubic smoothing spline: (R + lambda Q^T Q) d = Q^T q, with lambda = 2 (1 - mu) / (3 mu), is solved for the second
 // derivatives at the interior knots, d_0 = d_n = 0, and the coefficients follow from the smoothed positions q - lambda Q d.
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for
 // Automatic Machines and Robots", 2008, Sec. 4.4.5
 // @cite reinsch1967 -- Reinsch, "Smoothing by Spline Functions", Numerische Mathematik 10:177-183, 1967 (original smoothing-spline derivation)
 // @cite deboor2001 -- de Boor, "A Practical Guide to Splines", Springer, 2001, Ch. XIV, Eqs. (1)-(10), pp. 207-210 (cubic smoothing splines)
@@ -47,7 +47,7 @@ public:
 
     // The system's entries are bounded before the solve, by the square root of the largest Scalar, since the decomposition
     // squares them; on the smallest system an overflowed entry gives a finite, plausible and wrong answer rather than a NaN.
-    // @cite biagiotti2009 -- Sec. 4.4.5
+    // @cite biagiotti2008 -- Sec. 4.4.5
     static ctrlpp::expected<smoothing_spline, spline_error> create(config const& cfg)
     {
         if(auto const knots = detail::check_spline_knots(cfg.times, cfg.positions, Scalar{0}, Scalar{0}); !knots)
@@ -72,7 +72,7 @@ public:
         return spline;
     }
 
-    // @cite biagiotti2009 -- Sec. 4.4.5
+    // @cite biagiotti2008 -- Sec. 4.4.5
     trajectory_point<Scalar, 1> evaluate(Scalar t) const
     {
         auto const tc = std::clamp(t, m_times.front(), m_times.back());
@@ -99,7 +99,7 @@ private:
     std::vector<std::array<Scalar, 4>> m_coeffs; // {a, b, c, d} of a + b s + c s^2 + d s^3, s = t - t_i
     bool m_coefficients_representable;
 
-    // @cite biagiotti2009 -- Sec. 4.4.5
+    // @cite biagiotti2008 -- Sec. 4.4.5
     smoothing_spline(unchecked_t, config const& cfg)
         : m_times{cfg.times}
         , m_coefficients_representable{true}

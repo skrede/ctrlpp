@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_MODIFIED_TRAP_TRAJECTORY_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_MODIFIED_TRAP_TRAJECTORY_H
 
-// @cite biagiotti2009 -- Sec. 3.7, eq. (3.49)-(3.51), p.119-122
+// @cite biagiotti2008 -- Sec. 3.7, eq. (3.49)-(3.51), p.119-122
 
 #include "ctrlpp/trajectory/trajectory_types.h"
 #include "ctrlpp/trajectory/trajectory_segment.h"
@@ -15,7 +15,7 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2009 -- Sec. 3.7, p.119-122
+// @cite biagiotti2008 -- Sec. 3.7, p.119-122
 template <ctrlpp_floating_scalar Scalar>
 class modified_trap_trajectory
 {
@@ -35,7 +35,7 @@ public:
     {
     }
 
-    // @cite biagiotti2009 -- Sec. 3.7, eq. (3.49)-(3.51), p.119-122
+    // @cite biagiotti2008 -- Sec. 3.7, eq. (3.49)-(3.51), p.119-122
     trajectory_point<Scalar, 1> evaluate(Scalar t) const
     {
         auto const tc = std::clamp(t, Scalar{0}, m_T);
@@ -50,7 +50,7 @@ public:
         }
         else
         {
-            // @cite biagiotti2009 -- Sec. 5.1
+            // @cite biagiotti2008 -- Sec. 5.1
             auto const t_mirror = m_T - tc;
             eval_first_half(t_mirror, q, dq, ddq);
             q = m_h - q;
@@ -66,7 +66,7 @@ public:
 
     Scalar duration() const { return m_T; }
 
-    // @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.7, p.123
+    // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.7, p.123
     Scalar peak_velocity() const { return Scalar{2} * m_h / m_T; }
 
 private:
@@ -75,7 +75,7 @@ private:
     Scalar m_sigma;
     Scalar m_T;
 
-    // @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.7, eq. (3.49)-(3.51), p.120-122
+    // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.7, eq. (3.49)-(3.51), p.120-122
     void eval_first_half(Scalar t, Scalar& q, Scalar& dq, Scalar& ddq) const
     {
         constexpr auto pi = std::numbers::pi_v<Scalar>;
@@ -86,7 +86,7 @@ private:
 
         if(t < T8)
         {
-            // @cite biagiotti2009 -- Sec. 3.7, eq. (3.49), p.120
+            // @cite biagiotti2008 -- Sec. 3.7, eq. (3.49), p.120
             auto const w = Scalar{4} * pi * t / m_T;
             q = hp * (Scalar{2} * t / m_T - std::sin(w) / (Scalar{2} * pi));
             dq = hp / m_T * (Scalar{2} - Scalar{2} * std::cos(w));
@@ -95,7 +95,7 @@ private:
         else if(t < Scalar{3} * T8)
         {
             // q_b and dq_b are the ramp-up's position and velocity at T/8, where sin(w) = 1 and cos(w) = 0.
-            // @cite biagiotti2009 -- Sec. 3.7, eq. (3.50), p.121
+            // @cite biagiotti2008 -- Sec. 3.7, eq. (3.50), p.121
             auto const dt = t - T8;
             auto const q_b = hp * (Scalar{1} / Scalar{4} - Scalar{1} / (Scalar{2} * pi));
             auto const dq_b = hp * Scalar{2} / m_T;
@@ -107,7 +107,7 @@ private:
         else
         {
             // q_c and dq_c are the constant phase's position and velocity at 3T/8, after T/4 at a_max.
-            // @cite biagiotti2009 -- Sec. 3.7, eq. (3.51), p.121
+            // @cite biagiotti2008 -- Sec. 3.7, eq. (3.51), p.121
             auto const dt_bc = m_T / Scalar{4};
             auto const q_b = hp * (Scalar{1} / Scalar{4} - Scalar{1} / (Scalar{2} * pi));
             auto const dq_b = hp * Scalar{2} / m_T;

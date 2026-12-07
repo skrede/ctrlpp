@@ -24,7 +24,7 @@ protected:
     // since |v^2 - v0^2| / (2a) equals it only when the two velocities sum to a positive value. The total
     // duration is strictly decreasing in the cruise velocity, so the shape is identified by evaluating it at
     // the two shape boundaries rather than by trying each shape in turn.
-    // @cite biagiotti2009 -- Sec. 3.2.7, eq. (3.13a)-(3.13c), p.71 -- the
+    // @cite biagiotti2008 -- Sec. 3.2.7, eq. (3.13a)-(3.13c), p.71 -- the
     //   three-phase parametrization these expressions solve for the cruise velocity
     ctrlpp::expected<trapezoidal_rescaled_state<Scalar>, trajectory_error> solve_rescale(Scalar T_new) const
     {

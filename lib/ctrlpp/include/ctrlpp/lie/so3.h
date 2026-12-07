@@ -4,7 +4,7 @@
 // Hamilton convention throughout: q1 * q2 is rotation q1 followed by q2. Serialization is w-first,
 // [w, x, y, z], while Eigen::Quaternion stores [x, y, z, w], so coeffs() is never exposed; the
 // components are read through w(), vec(), x(), y() and z().
-// @cite sola2018 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, App. B, Eqs. 131 and 138, and App. B-A after Eq. 133
+// @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, App. B, Eqs. 131 and 138, and App. B-A after Eq. 133
 
 #include "ctrlpp/types.h"
 #include "ctrlpp/expected.h"
@@ -31,7 +31,7 @@ namespace ctrlpp::so3
 {
 
 // Rodrigues formula, with its Taylor expansion near zero.
-// @cite sola2018 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, Eq. 132
+// @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, Eq. 132
 template <ctrlpp_floating_scalar Scalar>
 Eigen::Quaternion<Scalar> exp(const Vector<Scalar, 3>& phi)
 {
@@ -65,7 +65,7 @@ Eigen::Quaternion<Scalar> exp(const Vector<Scalar, 3>& phi)
 
 // Canonicalizes to the w >= 0 hemisphere first, since antipodal quaternions are the same rotation
 // and the output must be unique.
-// @cite sola2018 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, Eq. 133
+// @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, Eq. 133
 template <typename Scalar>
 Vector<Scalar, 3> log(const Eigen::Quaternion<Scalar>& q)
 {
@@ -90,14 +90,14 @@ Vector<Scalar, 3> log(const Eigen::Quaternion<Scalar>& q)
     return inv_sinc_half * qc.vec();
 }
 
-// @cite sola2018 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, App. B, Eq. 131
+// @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, App. B, Eq. 131
 template <typename Scalar>
 Eigen::Quaternion<Scalar> compose(const Eigen::Quaternion<Scalar>& q1, const Eigen::Quaternion<Scalar>& q2)
 {
     return q1 * q2;
 }
 
-// @cite sola2018 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, App. B
+// @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, App. B
 template <typename Scalar>
 Eigen::Quaternion<Scalar> conjugate(const Eigen::Quaternion<Scalar>& q)
 {
@@ -123,7 +123,7 @@ ctrlpp::expected<Eigen::Quaternion<Scalar>, so3_error> normalize(const Eigen::Qu
 }
 
 // [v]_x * u = v x u.
-// @cite sola2018 Eq. 10
+// @cite sola2021 Eq. 10
 template <typename Scalar>
 Matrix<Scalar, 3, 3> skew(const Vector<Scalar, 3>& v)
 {

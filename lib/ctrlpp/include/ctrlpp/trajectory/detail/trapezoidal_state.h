@@ -59,7 +59,7 @@ protected:
     bool m_triangular;
     trapezoidal_disposition<Scalar> m_disposition;
 
-    // @cite biagiotti2009 -- Sec. 3.2.7, eq. (3.13a)-(3.13c), p.71
+    // @cite biagiotti2008 -- Sec. 3.2.7, eq. (3.13a)-(3.13c), p.71
     template <typename Config>
     explicit trapezoidal_state(Config const& cfg)
         : m_q0{cfg.q0}

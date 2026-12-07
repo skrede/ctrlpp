@@ -75,7 +75,7 @@ auto draw_retarget(fraction_source<Scalar>& source, typed_limits<Scalar> const& 
     return {h1, fraction, h1 + sigma * source.magnitude() * scale};
 }
 
-// @cite biagiotti2009 -- Sec. 3.2.7, eq. (3.14): the ramp reaches v_max exactly when the triangular peak does.
+// @cite biagiotti2008 -- Sec. 3.2.7, eq. (3.14): the ramp reaches v_max exactly when the triangular peak does.
 template <typename Scalar>
 auto reaches_limit(typed_limits<Scalar> const& limits, Scalar remaining, Scalar v_r) -> bool
 {

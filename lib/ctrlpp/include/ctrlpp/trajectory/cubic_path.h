@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_CUBIC_PATH_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_CUBIC_PATH_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
 // Machines and Robots", 2008, Table 2.1, p.37; eq. 5.7-5.8
 
 #include "ctrlpp/trajectory/trajectory_types.h"
@@ -11,7 +11,7 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2009 -- Table 2.1, p.37
+// @cite biagiotti2008 -- Table 2.1, p.37
 template <typename Scalar>
 path_point<Scalar> cubic_path(Scalar tau)
 {
@@ -24,7 +24,7 @@ path_point<Scalar> cubic_path(Scalar tau)
     };
 }
 
-// @cite biagiotti2009 -- eq. 5.7-5.8
+// @cite biagiotti2008 -- eq. 5.7-5.8
 template <typename Scalar>
 std::array<Scalar, 3> cubic_path_peak_derivatives()
 {

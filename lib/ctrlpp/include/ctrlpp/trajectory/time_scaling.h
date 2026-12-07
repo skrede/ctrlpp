@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_TIME_SCALING_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_TIME_SCALING_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 5.2.1, eq. (5.5)-(5.6), p.230-231
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 5.2.1, eq. (5.5)-(5.6), p.230-231
 
 #include <array>
 #include <cmath>
@@ -11,7 +11,7 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2009 -- Sec. 5.2.1, eq. (5.6), p.230
+// @cite biagiotti2008 -- Sec. 5.2.1, eq. (5.6), p.230
 template <typename Scalar>
 Scalar compute_min_duration(Scalar h, std::array<Scalar, 3> const& peak_derivs, Scalar v_max, Scalar a_max, Scalar j_max)
 {
@@ -22,8 +22,8 @@ Scalar compute_min_duration(Scalar h, std::array<Scalar, 3> const& peak_derivs, 
     return std::max({T_vel, T_acc, T_jrk});
 }
 
-// @cite biagiotti2009 -- Sec. 5.2.1, eq. (5.6), p.230
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 5.2.1, p.231
+// @cite biagiotti2008 -- Sec. 5.2.1, eq. (5.6), p.230
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 5.2.1, p.231
 template <typename Scalar, std::size_t N>
 std::array<Scalar, N> compute_min_duration(std::array<Scalar, N> const& h, std::array<Scalar, 3> const& peak_derivs, Scalar v_max, Scalar a_max, Scalar j_max)
 {
@@ -35,7 +35,7 @@ std::array<Scalar, N> compute_min_duration(std::array<Scalar, N> const& h, std::
     return result;
 }
 
-// @cite biagiotti2009 -- Sec. 5.2.1, eq. (5.5)-(5.6), p.230 -- kinematic limit satisfaction
+// @cite biagiotti2008 -- Sec. 5.2.1, eq. (5.5)-(5.6), p.230 -- kinematic limit satisfaction
 template <typename Scalar, std::size_t N>
 Scalar compute_min_duration_sync(std::array<Scalar, N> const& h, std::array<Scalar, 3> const& peak_derivs, Scalar v_max, Scalar a_max, Scalar j_max)
 {

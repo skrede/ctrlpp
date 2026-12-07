@@ -23,7 +23,7 @@ protected:
 
     // With both boundary velocities at rest the duration is proportional to the reciprocal of the scale, so
     // one rebuild settles it; otherwise the scale is found by bisection, terminating on bracket exhaustion.
-    // @cite biagiotti2009 -- Sec. 5.3 -- time scaling for multi-axis synchronization
+    // @cite biagiotti2008 -- Sec. 5.3 -- time scaling for multi-axis synchronization
     template <typename Profile>
     ctrlpp::expected<Profile, trajectory_error> solve_rescale(Profile const& self, Scalar T_new) const
     {
@@ -102,7 +102,7 @@ protected:
 
     // A rebuilt profile is admissible only with a positive duration and a peak at or below its own scaled
     // velocity limit; the boundary velocities are the command, not a limit, and stay unscaled.
-    // @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 5.2, eq. (5.3)-(5.4), p.229-230
+    // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 5.2, eq. (5.3)-(5.4), p.229-230
     template <typename Profile>
     static ctrlpp::expected<Profile, trajectory_error> rebuild_scaled(typename Profile::config const& cfg, Scalar lambda)
     {

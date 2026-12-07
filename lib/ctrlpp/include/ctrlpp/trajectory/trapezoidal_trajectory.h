@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_TRAPEZOIDAL_TRAJECTORY_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_TRAPEZOIDAL_TRAJECTORY_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for
 // Automatic Machines and Robots", 2008, Sec. 3.2, eq. (3.9)-(3.15), p.65-74
 
 #include "ctrlpp/trajectory/trajectory_types.h"
@@ -52,7 +52,7 @@ public:
         acceleration_limit_policy acceleration_policy{acceleration_limit_policy::refuse};
     };
 
-    // @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.2.7, eq. (3.14), p.71-74
+    // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.2.7, eq. (3.14), p.71-74
     static ctrlpp::expected<trapezoidal_trajectory, trajectory_error> create(config const& requested)
     {
         if(!std::isfinite(requested.q0) || !std::isfinite(requested.q1) || !std::isfinite(requested.v0) || !std::isfinite(requested.v1))
@@ -81,7 +81,7 @@ public:
 
     // The clamp is defined only because `create` rejects a negative duration: std::clamp with its lower
     // bound above its upper bound is undefined behavior.
-    // @cite biagiotti2009 -- Sec. 3.2.7, eq. (3.13a)-(3.13c), p.71
+    // @cite biagiotti2008 -- Sec. 3.2.7, eq. (3.13a)-(3.13c), p.71
     trajectory_point<Scalar, 1> evaluate(Scalar t) const
     {
         auto const tc = std::clamp(t, Scalar{0}, this->m_duration);
@@ -106,7 +106,7 @@ public:
 
     Scalar duration() const { return this->m_duration; }
 
-    // @cite biagiotti2009 -- Sec. 3.2.5, p.69
+    // @cite biagiotti2008 -- Sec. 3.2.5, p.69
     bool is_triangular() const { return this->m_triangular; }
 
     Scalar peak_velocity() const { return this->m_sigma * this->m_v_v; }
@@ -115,7 +115,7 @@ public:
 
     trapezoidal_disposition<Scalar> const& disposition() const { return this->m_disposition; }
 
-    // @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.2.7, p.71-72
+    // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.2.7, p.71-72
     ctrlpp::expected<void, trajectory_error> rescale_to(Scalar T_new)
     {
         auto const solved = this->solve_rescale(T_new);

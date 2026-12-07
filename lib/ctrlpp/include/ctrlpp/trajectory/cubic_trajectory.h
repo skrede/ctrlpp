@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_CUBIC_TRAJECTORY_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_CUBIC_TRAJECTORY_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
 // Machines and Robots", 2008, Sec. 2.1.4, eq. (2.2), p.24
 
 #include "ctrlpp/trajectory/trajectory_types.h"
@@ -19,7 +19,7 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2009 -- Sec. 2.1.4, eq. (2.2), p.24: four-coefficient cubic in normalized time
+// @cite biagiotti2008 -- Sec. 2.1.4, eq. (2.2), p.24: four-coefficient cubic in normalized time
 template <typename Scalar, std::size_t ND>
 struct cubic_trajectory
 {
@@ -40,7 +40,7 @@ struct cubic_trajectory
     Scalar duration() const { return dur; }
 };
 
-// @cite biagiotti2009 -- Sec. 2.1.4, eq. (2.2), p.24: coefficient derivation from BCs
+// @cite biagiotti2008 -- Sec. 2.1.4, eq. (2.2), p.24: coefficient derivation from BCs
 template <typename Scalar, int Rows>
 ctrlpp::expected<cubic_trajectory<Scalar, static_cast<std::size_t>(Rows)>, trajectory_error> make_cubic_trajectory(Eigen::Matrix<Scalar, Rows, 1> const& q0,
         Eigen::Matrix<Scalar, Rows, 1> const& q1, Eigen::Matrix<Scalar, Rows, 1> const& v0, Eigen::Matrix<Scalar, Rows, 1> const& v1, Scalar duration)
@@ -58,7 +58,7 @@ ctrlpp::expected<cubic_trajectory<Scalar, static_cast<std::size_t>(Rows)>, traje
     Vector<Scalar, ND> const h = (q1 - q0).eval();
     Vector<Scalar, ND> const c0 = q0;
     Vector<Scalar, ND> const c1 = (v0 * T).eval();
-    // @cite biagiotti2009 -- Sec. 2.1.4, eq. (2.2), p.24: c2, c3 from BC linear system
+    // @cite biagiotti2008 -- Sec. 2.1.4, eq. (2.2), p.24: c2, c3 from BC linear system
     Vector<Scalar, ND> const c2 = (Scalar{3} * h - T * (Scalar{2} * v0 + v1)).eval();
     Vector<Scalar, ND> const c3 = (Scalar{-2} * h + T * (v0 + v1)).eval();
     return cubic_trajectory<Scalar, ND>{.coeffs = {c0, c1, c2, c3}, .dur = duration};

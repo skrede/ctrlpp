@@ -91,7 +91,7 @@ auto acceleration_stretch(typed_limits<Scalar> const& limits) -> Scalar
     return limits.v_max / limits.a_max + limits.a_max / limits.j_max;
 }
 
-// @cite biagiotti2009 -- Sec. 3.4.1, eq. (3.19)-(3.21): mean speed times the jerk-limited ramp's duration
+// @cite biagiotti2008 -- Sec. 3.4.1, eq. (3.19)-(3.21): mean speed times the jerk-limited ramp's duration
 template <typename Scalar>
 auto transition_distance(typed_limits<Scalar> const& limits, Scalar pv_hi, Scalar pv_lo) -> Scalar
 {

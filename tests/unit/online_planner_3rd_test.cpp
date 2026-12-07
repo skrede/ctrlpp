@@ -36,7 +36,7 @@ auto make_planner(typename ctrlpp::online_planner_3rd<Scalar>::config const& cfg
 // stretch once a_max is reached, and a jerk ramp back out of it. The same phase
 // algebra the planner brakes with, so the two agree to rounding.
 //
-// @cite biagiotti2009 -- Sec. 3.4.3
+// @cite biagiotti2008 -- Sec. 3.4.3
 auto jerk_limited_stop_distance(double v, double a_max, double j_max) -> double
 {
     double const abs_v = std::abs(v);

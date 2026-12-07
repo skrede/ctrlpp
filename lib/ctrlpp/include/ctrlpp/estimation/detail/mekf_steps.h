@@ -63,7 +63,7 @@ protected:
     }
 
     // @cite markley2003 -- Markley, "Attitude Error Representations for Kalman Filtering", 2003
-    // @cite sola2018 -- Sola et al., "A micro Lie theory for state estimation in robotics", 2018
+    // @cite sola2021 -- Sola et al., "A micro Lie theory for state estimation in robotics", 2018
     void predict_impl(const input_vector_t& omega, Scalar dt)
     {
         Vector<Scalar, 3> omega_corr = omega - m_b.template head<3>();
@@ -106,7 +106,7 @@ protected:
     }
 
     // @cite markley2003 -- Markley, "Attitude Error Representations for Kalman Filtering", 2003, Eq. 46
-    // @cite sola2018 -- Sola et al., "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, Sec. V-A, Eq. 101, p. 12 (same right-plus update, there on SE(2))
+    // @cite sola2021 -- Sola et al., "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, Sec. V-A, Eq. 101, p. 12 (same right-plus update, there on SE(2))
     Vector<Scalar, NE> apply_multiplicative_correction(const Eigen::Matrix<Scalar, ne, ny>& K)
     {
         Vector<Scalar, NE> delta_xi = K * m_innovation;

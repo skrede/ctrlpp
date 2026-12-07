@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_DETAIL_CUBIC_SPLINE_SOLVE_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_DETAIL_CUBIC_SPLINE_SOLVE_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for
 // Automatic Machines and Robots", 2008, Sec. 4.4, eq. (4.10)-(4.11)
 
 #include "ctrlpp/trajectory/detail/tridiagonal.h"
@@ -72,7 +72,7 @@ inline void set_clamped_row(std::vector<Scalar>& a, std::vector<Scalar>& b, std:
     }
 }
 
-// @cite biagiotti2009 -- Sec. 4.4.1
+// @cite biagiotti2008 -- Sec. 4.4.1
 template <typename Scalar>
 inline ctrlpp::expected<void, spline_error> solve_clamped(std::vector<Scalar> const& h, std::vector<Scalar> const& delta, std::span<Scalar> vel, std::size_t n, Scalar v0, Scalar vn)
 {
@@ -99,7 +99,7 @@ inline ctrlpp::expected<void, spline_error> solve_clamped(std::vector<Scalar> co
     return {};
 }
 
-// @cite biagiotti2009 -- Sec. 4.4.2
+// @cite biagiotti2008 -- Sec. 4.4.2
 template <typename Scalar>
 inline ctrlpp::expected<void, spline_error> solve_periodic(std::vector<Scalar> const& h, std::vector<Scalar> const& delta, std::span<Scalar> vel, std::size_t n)
 {

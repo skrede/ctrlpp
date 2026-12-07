@@ -64,7 +64,7 @@ struct ramp_times
     Scalar T_a;
 };
 
-// @cite biagiotti2009 -- Sec. 3.4.3, rest-to-rest ramp with and without a_max reached
+// @cite biagiotti2008 -- Sec. 3.4.3, rest-to-rest ramp with and without a_max reached
 template <typename Scalar>
 auto ramp_of(limit_set<Scalar> const& limits) -> ramp_times<Scalar>
 {
@@ -290,7 +290,7 @@ struct nulled_state
     Scalar velocity;
 };
 
-// @cite biagiotti2009 -- Sec. 4.6.1: a replan first brings the acceleration to zero at the jerk limit.
+// @cite biagiotti2008 -- Sec. 4.6.1: a replan first brings the acceleration to zero at the jerk limit.
 template <typename Scalar>
 auto null_acceleration(limit_set<Scalar> const& limits, ctrlpp::trajectory_point<Scalar, 1> const& point) -> nulled_state<Scalar>
 {

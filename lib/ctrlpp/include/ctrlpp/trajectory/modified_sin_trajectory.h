@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_MODIFIED_SIN_TRAJECTORY_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_MODIFIED_SIN_TRAJECTORY_H
 
-// @cite biagiotti2009 -- Sec. 3.8, p.124-127
+// @cite biagiotti2008 -- Sec. 3.8, p.124-127
 
 #include "ctrlpp/trajectory/trajectory_types.h"
 #include "ctrlpp/trajectory/trajectory_segment.h"
@@ -15,7 +15,7 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2009 -- Sec. 3.8, p.124-127
+// @cite biagiotti2008 -- Sec. 3.8, p.124-127
 template <ctrlpp_floating_scalar Scalar>
 class modified_sin_trajectory
 {
@@ -35,7 +35,7 @@ public:
     {
     }
 
-    // @cite biagiotti2009 -- Sec. 3.8, p.124-127
+    // @cite biagiotti2008 -- Sec. 3.8, p.124-127
     trajectory_point<Scalar, 1> evaluate(Scalar t) const
     {
         auto const tc = std::clamp(t, Scalar{0}, m_T);
@@ -56,7 +56,7 @@ public:
 
     Scalar duration() const { return m_T; }
 
-    // @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.8, p.126-127
+    // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.8, p.126-127
     Scalar peak_velocity() const
     {
         constexpr auto pi = std::numbers::pi_v<Scalar>;
@@ -72,7 +72,7 @@ private:
     void eval_normalized(Scalar tau, Scalar& q_norm, Scalar& v_norm, Scalar& a_norm) const
     {
         constexpr auto pi = std::numbers::pi_v<Scalar>;
-        // @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.8, p.126
+        // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.8, p.126
         auto const A = pi / (pi + Scalar{4});
 
         if(tau < Scalar{1} / Scalar{8})
@@ -89,7 +89,7 @@ private:
         }
     }
 
-    // @cite biagiotti2009 -- Sec. 3.8, p.126
+    // @cite biagiotti2008 -- Sec. 3.8, p.126
     void eval_cycloidal_start(Scalar tau, Scalar A, Scalar& q_norm, Scalar& v_norm, Scalar& a_norm) const
     {
         constexpr auto pi = std::numbers::pi_v<Scalar>;
@@ -99,7 +99,7 @@ private:
         a_norm = A * Scalar{4} * pi * std::sin(w);
     }
 
-    // @cite biagiotti2009 -- Sec. 3.8, p.126
+    // @cite biagiotti2008 -- Sec. 3.8, p.126
     void eval_sinusoidal_middle(Scalar tau, Scalar A, Scalar& q_norm, Scalar& v_norm, Scalar& a_norm) const
     {
         constexpr auto pi = std::numbers::pi_v<Scalar>;
@@ -112,7 +112,7 @@ private:
     }
 
     // The end region mirrors the start region: q(tau) = 1 - q_AB(1 - tau).
-    // @cite biagiotti2009 -- Sec. 3.8, p.126
+    // @cite biagiotti2008 -- Sec. 3.8, p.126
     void eval_cycloidal_end(Scalar tau, Scalar A, Scalar& q_norm, Scalar& v_norm, Scalar& a_norm) const
     {
         constexpr auto pi = std::numbers::pi_v<Scalar>;

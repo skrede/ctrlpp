@@ -161,7 +161,7 @@ protected:
         return {S, Pxz};
     }
 
-    // @cite sola2018 -- Sola et al., "A micro Lie theory for state estimation in robotics", 2018
+    // @cite sola2021 -- Sola et al., "A micro Lie theory for state estimation in robotics", 2018
     Eigen::Matrix<Scalar, 3, ny> compute_kalman_gain(const Eigen::Matrix<Scalar, 3, ny>& Pxz, const meas_cov_t& S) const
     {
         if constexpr(ny == 1)
@@ -175,7 +175,7 @@ protected:
 
     // The reduction starts from the tangent covariance the sigma set represents, the repaired one after a
     // repair, since K and S describe that one.
-    // @cite sola2018 -- Sola et al., "A micro Lie theory for state estimation in robotics", 2018
+    // @cite sola2021 -- Sola et al., "A micro Lie theory for state estimation in robotics", 2018
     void apply_manifold_correction(const Eigen::Matrix<Scalar, 3, ny>& K, const meas_cov_t& S, const cov_matrix_t& base)
     {
         Vector<Scalar, 3> delta_phi = K * m_innovation;

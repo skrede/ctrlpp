@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_TRAJECTORY_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_TRAJECTORY_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
 // Machines and Robots", 2008, Sec. 5.2.1, eq. (5.5)-(5.6), p.230
 
 #include "ctrlpp/trajectory/cycloidal_path.h"
@@ -51,7 +51,7 @@ private:
     Scalar m_duration;
 };
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
 //   Machines and Robots", 2008, Ch. 2-5 -- complete trajectory generation framework
 template <typename Law, typename Scalar, int Rows>
 ctrlpp::expected<trajectory<Law, Scalar, static_cast<std::size_t>(Rows)>, trajectory_error> make_trajectory(

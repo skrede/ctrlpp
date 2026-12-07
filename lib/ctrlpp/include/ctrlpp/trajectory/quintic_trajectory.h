@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_QUINTIC_TRAJECTORY_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_QUINTIC_TRAJECTORY_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
 // Machines and Robots", 2008, Sec. 2.1.5, eq. (2.5), p.27
 
 #include "ctrlpp/trajectory/trajectory_types.h"
@@ -19,7 +19,7 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2009 -- Sec. 2.1.5, eq. (2.5), p.27: six-coefficient quintic in normalized time
+// @cite biagiotti2008 -- Sec. 2.1.5, eq. (2.5), p.27: six-coefficient quintic in normalized time
 template <typename Scalar, std::size_t ND>
 struct quintic_trajectory
 {
@@ -40,7 +40,7 @@ struct quintic_trajectory
     Scalar duration() const { return dur; }
 };
 
-// @cite biagiotti2009 -- Sec. 2.1.5, eq. (2.5), p.27: coefficient derivation from 6 BCs
+// @cite biagiotti2008 -- Sec. 2.1.5, eq. (2.5), p.27: coefficient derivation from 6 BCs
 template <typename Scalar, int Rows>
 ctrlpp::expected<quintic_trajectory<Scalar, static_cast<std::size_t>(Rows)>, trajectory_error> make_quintic_trajectory(Eigen::Matrix<Scalar, Rows, 1> const& q0,
         Eigen::Matrix<Scalar, Rows, 1> const& q1, Eigen::Matrix<Scalar, Rows, 1> const& v0, Eigen::Matrix<Scalar, Rows, 1> const& v1, Eigen::Matrix<Scalar, Rows, 1> const& a0,
@@ -62,7 +62,7 @@ ctrlpp::expected<quintic_trajectory<Scalar, static_cast<std::size_t>(Rows)>, tra
     Vector<Scalar, ND> const c0 = q0;
     Vector<Scalar, ND> const c1 = (v0 * T).eval();
     Vector<Scalar, ND> const c2 = (a0 * T2 / Scalar{2}).eval();
-    // @cite biagiotti2009 -- Sec. 2.1.5, eq. (2.5), p.27: c3-c5 from BC linear system
+    // @cite biagiotti2008 -- Sec. 2.1.5, eq. (2.5), p.27: c3-c5 from BC linear system
     Vector<Scalar, ND> const c3 = ((Scalar{20} * h - (Scalar{8} * v1 + Scalar{12} * v0) * T - (Scalar{3} * a0 - a1) * T2) / Scalar{2}).eval();
     Vector<Scalar, ND> const c4 = ((Scalar{-30} * h + (Scalar{14} * v1 + Scalar{16} * v0) * T + (Scalar{3} * a0 - Scalar{2} * a1) * T2) / Scalar{2}).eval();
     Vector<Scalar, ND> const c5 = ((Scalar{12} * h - Scalar{6} * (v1 + v0) * T + (a1 - a0) * T2) / Scalar{2}).eval();

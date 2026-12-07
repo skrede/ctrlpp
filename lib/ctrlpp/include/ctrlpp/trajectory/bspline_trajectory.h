@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_BSPLINE_TRAJECTORY_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_BSPLINE_TRAJECTORY_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for
 // Automatic Machines and Robots", 2008, Sec. 4.5
 // @cite deboor2001 -- de Boor, "A Practical Guide to Splines", Springer, 2001, Ch. X, Eqs. (24)-(26), pp. 124-126 (de Boor evaluation algorithm)
 // @cite piegl1997 -- Piegl & Tiller, "The NURBS Book", 2nd ed., 1997, Sec. 2.2, Eq. (2.5), p. 50; Sec. 3.3, Eq. (3.4), p. 94; Sec. 9.2.1, Eq. (9.8), p. 365
@@ -27,7 +27,7 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2009 -- Sec. 4.5
+// @cite biagiotti2008 -- Sec. 4.5
 template <ctrlpp_floating_scalar Scalar, int Degree>
 class bspline_trajectory
 {
@@ -139,7 +139,7 @@ private:
     }
 
     // Derivative control points Q_i = deg (P_{i+1} - P_i) / (U_{i+deg+1} - U_{i+1}) over the knot vector without its end knots.
-    // @cite biagiotti2009 -- Sec. 4.5; App. B.1.4, eq. (B.8)-(B.10), p.476
+    // @cite biagiotti2008 -- Sec. 4.5; App. B.1.4, eq. (B.8)-(B.10), p.476
     static std::pair<std::vector<Scalar>, std::vector<Scalar>> derivative_data(std::vector<Scalar> const& points, std::vector<Scalar> const& U, std::int32_t deg)
     {
         auto const n = static_cast<std::int32_t>(points.size()) - 1;

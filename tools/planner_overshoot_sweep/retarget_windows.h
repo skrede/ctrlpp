@@ -46,7 +46,7 @@ struct window_span
     Scalar end;
 };
 
-// @cite biagiotti2009 -- Sec. 3.4.3, rest-to-rest ramp with and without a_max reached
+// @cite biagiotti2008 -- Sec. 3.4.3, rest-to-rest ramp with and without a_max reached
 template <typename Scalar>
 auto window_span_of(retarget_window window, typed_limits<Scalar> const& limits, Scalar dt) -> window_span<Scalar>
 {

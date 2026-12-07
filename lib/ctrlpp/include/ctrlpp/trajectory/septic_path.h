@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_SEPTIC_PATH_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_SEPTIC_PATH_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
 // Machines and Robots", 2008, Table 2.1, p.37; eq. 5.11-5.12
 
 #include "ctrlpp/trajectory/trajectory_types.h"
@@ -12,7 +12,7 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2009 -- Table 2.1, p.37
+// @cite biagiotti2008 -- Table 2.1, p.37
 template <typename Scalar>
 path_point<Scalar> septic_path(Scalar tau)
 {
@@ -28,7 +28,7 @@ path_point<Scalar> septic_path(Scalar tau)
 }
 
 // ddq_max ~ 7.5132 (non-trivial closed form involving nested radicals).
-// @cite biagiotti2009 -- eq. 5.11-5.12
+// @cite biagiotti2008 -- eq. 5.11-5.12
 template <typename Scalar>
 std::array<Scalar, 3> septic_path_peak_derivatives()
 {

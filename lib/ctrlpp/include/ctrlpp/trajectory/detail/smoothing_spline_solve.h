@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_DETAIL_SMOOTHING_SPLINE_SOLVE_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_DETAIL_SMOOTHING_SPLINE_SOLVE_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for
 // Automatic Machines and Robots", 2008, Sec. 4.4.5
 
 #include "ctrlpp/trajectory/detail/spline_checks.h"
@@ -132,7 +132,7 @@ inline bool build_linear_coefficients(std::vector<std::array<Scalar, 4>>& coeffs
 }
 
 // The moment form of the cubic spline coefficients.
-// @cite biagiotti2009 -- Sec. 4.4.3, eq. (4.14)-(4.16), p.175
+// @cite biagiotti2008 -- Sec. 4.4.3, eq. (4.14)-(4.16), p.175
 template <typename Scalar>
 inline bool build_smoothing_coefficients(std::vector<std::array<Scalar, 4>>& coeffs, std::vector<Scalar> const& pos, std::vector<Scalar> const& h, std::vector<Scalar> const& d,
         std::vector<Scalar> const& s, std::size_t n)

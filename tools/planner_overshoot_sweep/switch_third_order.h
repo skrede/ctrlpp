@@ -66,7 +66,7 @@ struct nulling_end
     Scalar v;
 };
 
-// @cite biagiotti2009 -- Sec. 4.6.1: the acceleration is first brought to zero at the jerk limit, then a double-S
+// @cite biagiotti2008 -- Sec. 4.6.1: the acceleration is first brought to zero at the jerk limit, then a double-S
 // carries the speed it leaves. The planner's own trim of that phase is private and not mirrored here.
 template <typename Scalar>
 auto null_acceleration(typed_limits<Scalar> const& limits, trajectory_point<Scalar, 1> const& state) -> nulling_end<Scalar>

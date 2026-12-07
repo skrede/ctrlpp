@@ -2,7 +2,7 @@
 #define HPP_GUARD_CTRLPP_TRAJECTORY_CUBIC_SPLINE_H
 
 // C2 cubic spline interpolation in the velocity formulation: one tridiagonal system for the knot velocities.
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for
 // Automatic Machines and Robots", 2008, Sec. 4.4, eq. (4.10)-(4.11)
 // @cite deboor2001 -- de Boor, "A Practical Guide to Splines", Springer, 2001, Ch. IV, Eq. (12), p. 43; Eq. (16), p. 44 (interpolation in the slopes; complete and natural ends)
 
@@ -53,7 +53,7 @@ public:
 
     // The realized coefficients are checked rather than predicted from the knot spacing: the cubic coefficient runs with the
     // waypoint separation over the cube of the span, and its numerator carries a waypoint scale that collinear data cancels.
-    // @cite biagiotti2009 -- Sec. 4.4, eq. (4.10)-(4.11)
+    // @cite biagiotti2008 -- Sec. 4.4, eq. (4.10)-(4.11)
     static ctrlpp::expected<cubic_spline, spline_error> create(config const& cfg)
     {
         if(auto const checked = check_config(cfg); !checked)
@@ -69,7 +69,7 @@ public:
         return spline;
     }
 
-    // @cite biagiotti2009 -- Sec. 4.4
+    // @cite biagiotti2008 -- Sec. 4.4
     trajectory_point<Scalar, 1> evaluate(Scalar t) const
     {
         auto const tc = std::clamp(t, m_times.front(), m_times.back());
@@ -97,7 +97,7 @@ private:
     bool m_system_solved;
     bool m_coefficients_representable;
 
-    // @cite biagiotti2009 -- Sec. 4.4, eq. (4.10)-(4.11)
+    // @cite biagiotti2008 -- Sec. 4.4, eq. (4.10)-(4.11)
     cubic_spline(unchecked_t, config const& cfg)
         : m_times{cfg.times}
         , m_system_solved{true}

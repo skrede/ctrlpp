@@ -4,7 +4,7 @@
 /// The profile uses a sinusoidal middle region with cycloidal start/end
 /// transitions, producing very smooth acceleration with minimal harmonics.
 ///
-/// @cite biagiotti2009 -- Sec. 3.8, p.124-127
+/// @cite biagiotti2008 -- Sec. 3.8, p.124-127
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>

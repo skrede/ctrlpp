@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_TRAJECTORY_SEGMENT_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_TRAJECTORY_SEGMENT_H
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
 // Machines and Robots", 2008
 
 #include "ctrlpp/trajectory/trajectory_types.h"
@@ -12,7 +12,7 @@
 namespace ctrlpp
 {
 
-// @cite biagiotti2009 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
+// @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic
 //   Machines and Robots", 2008, Sec. 1.6, p.10
 template <typename S, typename Scalar, std::size_t ND>
 concept trajectory_segment = requires(const S& seg, Scalar t) {
