@@ -5,7 +5,7 @@ solves a finite-horizon optimal control problem at each time step, applies
 only the first element of the optimal input sequence, and repeats at the next
 step. This receding horizon approach handles state and input constraints
 naturally and provides a systematic way to balance tracking performance
-against control effort [1, Ch. 12, pp. 243--276].
+against control effort [1, Ch. 12, pp. 243--275].
 
 MPC owes its wide adoption in the chemical process industry to the fact that
 solving an optimization online for the measured state is practical where an
@@ -95,10 +95,10 @@ and argmin's sparse solver accept.
 
 This has $N \cdot (n_x + n_u) + n_x$ decision variables, plus $N n_x$ slacks
 when the state bounds are softened, but the matrices are block-sparse, enabling
-efficient specialized solvers. The sparse formulation preserves problem
-structure, is more efficient for long horizons, and enables warm-starting
-between time steps [1, Sec. 11.3.1, p. 218]. The controller warm-starts each
-solve from the previous solve's primal and dual, unshifted.
+efficient specialized solvers. The sparse formulation keeps the states as
+variables and the dynamics as equality constraints, so a solver can exploit its
+sparsity [1, Sec. 11.3.1, p. 218]. The controller warm-starts each solve from
+the previous solve's primal and dual, unshifted.
 
 ## Constraints
 
@@ -115,7 +115,7 @@ MPC naturally incorporates [1, Sec. 11.1, pp. 211--212]:
 Hard state constraints can render the QP infeasible if the dynamics cannot
 satisfy them from the current state. Soft constraints add slack variables
 with penalty weights to maintain feasibility
-[1, Sec. 12.6, pp. 264--266]. ctrlpp's `mpc` adds one free slack $s_i$ per
+[1, Sec. 12.6, pp. 263--265]. ctrlpp's `mpc` adds one free slack $s_i$ per
 state and stage $i = 1, \ldots, N$ and penalizes it quadratically:
 
 $$
@@ -196,14 +196,17 @@ Tracking a nonzero reference is also outside it.
 
 For setpoint tracking, the cost function penalizes deviation from a target
 $(x_{\text{ref}}, u_{\text{ref}})$ rather than from the origin
-[1, Sec. 12.7, pp. 270--271]:
+[1, Sec. 12.7, Eqs. (12.60)--(12.62), pp. 269--270]:
 
 $$
 \min \sum_{i=0}^{N-1} \left( (x_i - x_{\text{ref}})^\top Q (x_i - x_{\text{ref}}) + (u_i - u_{\text{ref}})^\top R (u_i - u_{\text{ref}}) \right) + \ldots
 $$
 
 The reference pair must satisfy the steady-state equation
-$x_{\text{ref}} = A x_{\text{ref}} + B u_{\text{ref}}$.
+$x_{\text{ref}} = A x_{\text{ref}} + B u_{\text{ref}}$. This is the first row
+of Borrelli et al.'s target equation with the disturbance estimate $\hat{d}$
+set to zero; its second row also fixes the tracked outputs at their reference
+[1, Eq. (12.62), p. 270].
 
 ctrlpp's `mpc` does not implement this target formulation. Its tracking
 overloads penalize the output error $C x_i - y_{\text{ref}}$ with $Q$ and keep

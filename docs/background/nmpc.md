@@ -133,8 +133,8 @@ derivative-free models or an augmented Lagrangian.
 ### Soft Constraints
 
 As in linear MPC, infeasibility can occur when hard constraints conflict with
-the dynamics. Soft constraints with L1 penalty relaxation prevent solver
-failure [1, Sec. 12.6, pp. 264--266]:
+the dynamics. Soft constraints with L1 penalty relaxation
+[1, Sec. 12.6, Eq. (12.46), p. 265] prevent solver failure:
 
 $$
 g(x_i, u_i) - \epsilon_i \le 0, \quad \epsilon_i \ge 0
@@ -146,7 +146,12 @@ ctrlpp softens the path and terminal constraints this way, with one
 non-negative slack per constraint and stage and a per-constraint weight
 $\rho$ (`path_penalty`, `terminal_penalty`); the state and input bounds stay
 hard. This differs from ctrlpp's linear `mpc`, which softens its state bounds
-with a quadratic penalty instead.
+with a quadratic penalty instead. Borrelli et al. allow an added quadratic term
+and require the linear weight to exceed the largest optimal multiplier of the
+hard problem, so that, for a strictly convex cost with strong duality, the
+softened problem returns the hard solution whenever one exists
+[1, Eqs. (12.44)--(12.47), pp. 264--265]. ctrlpp only requires each $\rho$ to
+be finite and positive.
 
 ## Stability
 

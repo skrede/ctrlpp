@@ -2,7 +2,9 @@
 #define HPP_GUARD_CTRLPP_MPC_QP_FORMULATION_H
 
 // @cite rawlings2017 -- Rawlings, Mayne & Diehl, "Model Predictive Control: Theory, Computation, and Design", 2nd ed., 2017, Sec. 8.8.2
-// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 11.3.1, pp. 218-219 (sparse QP form); Sec. 12.6, pp. 264-266 (soft-constraint slack penalties)
+// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 11.3.1, pp. 218-219 (sparse QP form)
+// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 12.6, pp. 263-265 (soft-constraint slack penalties)
+//   (here the penalty is quadratic only, the form p. 265 advises against; Eq. (12.46) adds a linear term)
 
 #include "ctrlpp/mpc/qp_types.h"
 #include "ctrlpp/mpc/terminal_set.h"
