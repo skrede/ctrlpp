@@ -1,10 +1,16 @@
 #include "ctrlpp/mpc.h"
+
 #include "ctrlpp/mpc/osqp_solver.h"
 
+#include "ctrlpp/mpc/detail/osqp_refine.h"
+
 #include <Eigen/Dense>
+#include <Eigen/Sparse>
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
+#include <limits>
 #include <cstddef>
 #include <cstdint>
 #include <algorithm>
@@ -16,8 +22,10 @@ constexpr std::size_t NX = 4;
 constexpr std::size_t NU = 2;
 constexpr double dt = 0.1;
 constexpr double state_bound = 5.0;
+constexpr std::int32_t default_max_iter = 4000;
 
 using refine_mpc = ctrlpp::mpc<double, NX, NU, ctrlpp::osqp_solver>;
+using tracking_mpc = ctrlpp::mpc<double, 2, 1, ctrlpp::osqp_solver>;
 
 ctrlpp::discrete_state_space<double, NX, NU, NX> make_double_integrator()
 {
@@ -43,6 +51,74 @@ ctrlpp::mpc_config<double, NX, NU> make_soft_bounded_config()
     cfg.x_min = Eigen::Vector4d::Constant(-state_bound);
     cfg.x_max = Eigen::Vector4d::Constant(state_bound);
     return cfg;
+}
+
+ctrlpp::discrete_state_space<double, 2, 1, 2> make_tracking_plant()
+{
+    const Eigen::Matrix2d A = (Eigen::Matrix2d() << 1.0, dt, 0.0, 1.0).finished();
+    const Eigen::Vector2d B(0.5 * dt * dt, dt);
+    return {A, B, Eigen::Matrix2d::Identity(), Eigen::Vector2d::Zero()};
+}
+
+ctrlpp::mpc_config<double, 2, 1> make_unweighted_tracking_config()
+{
+    ctrlpp::mpc_config<double, 2, 1> cfg{};
+    cfg.horizon = 20;
+    cfg.Q = Eigen::Matrix2d::Identity();
+    cfg.R = Eigen::Matrix<double, 1, 1>::Constant(0.1);
+    cfg.u_min = Eigen::Matrix<double, 1, 1>::Constant(-3.0);
+    cfg.u_max = Eigen::Matrix<double, 1, 1>::Constant(3.0);
+    cfg.x_min = Eigen::Vector2d(-5.0, -2.0);
+    cfg.x_max = Eigen::Vector2d(5.0, 2.0);
+    cfg.soft_linear_penalty = 0.0;
+    return cfg;
+}
+
+ctrlpp::osqp_solver make_unrefined_solver()
+{
+    return ctrlpp::osqp_solver{1e-3, 1e-3, default_max_iter, false, true, true, false};
+}
+
+ctrlpp::qp_result<double> make_result(ctrlpp::solve_status status, double base, std::int32_t iterations, double solve_time)
+{
+    ctrlpp::qp_result<double> result;
+    result.status = status;
+    result.x = Eigen::Vector2d(base, base + 1.0);
+    result.y = Eigen::Vector2d(base + 2.0, base + 3.0);
+    result.objective = base + 4.0;
+    result.primal_residual = base + 5.0;
+    result.dual_residual = base + 6.0;
+    result.iterations = iterations;
+    result.solve_time = solve_time;
+    return result;
+}
+
+void check_same_iterate(const ctrlpp::qp_result<double>& merged, const ctrlpp::qp_result<double>& kept)
+{
+    CHECK(merged.x == kept.x);
+    CHECK(merged.y == kept.y);
+    CHECK(merged.objective == kept.objective);
+    CHECK(merged.primal_residual == kept.primal_residual);
+    CHECK(merged.dual_residual == kept.dual_residual);
+}
+
+ctrlpp::qp_problem<double> make_box_qp()
+{
+    ctrlpp::qp_problem<double> problem{};
+    problem.P.resize(2, 2);
+    problem.P.setIdentity();
+    problem.q = Eigen::Vector2d::Zero();
+    problem.A.resize(2, 2);
+    problem.A.setIdentity();
+    problem.l = Eigen::Vector2d::Constant(-1.0);
+    problem.u = Eigen::Vector2d::Constant(1.0);
+    return problem;
+}
+
+ctrlpp::expected<void, ctrlpp::osqp_setup_error> setup_with(double eps_abs, double refine_eps_rel)
+{
+    ctrlpp::osqp_solver solver{eps_abs, 1e-3, default_max_iter, false, true, true, true, refine_eps_rel};
+    return solver.setup(make_box_qp());
 }
 
 }
@@ -75,4 +151,138 @@ TEST_CASE("the default solver returns the first input as accurately with the def
         REQUIRE(x.cwiseAbs().maxCoeff() < state_bound);
     }
     CHECK(largest_gap <= 1e-4);
+}
+
+TEST_CASE("a refined solve is returned only when accepted, and a rejected one is reported as inaccurate with the first iterate", "[mpc][osqp][refine][status]")
+{
+    using enum ctrlpp::solve_status;
+    const auto second_status = GENERATE(optimal, solved_inaccurate, infeasible, unbounded, max_iterations, time_limit, non_convex, error, invalid_backend_result);
+    CAPTURE(static_cast<std::int32_t>(second_status));
+    const bool accepted = second_status == optimal;
+
+    const auto first = make_result(optimal, 1.0, 40, 0.25);
+    const auto second = make_result(second_status, 10.0, 60, 0.5);
+    const auto merged = ctrlpp::detail::merge_refined(first, second, accepted);
+
+    CHECK(merged.status == (accepted ? optimal : solved_inaccurate));
+    check_same_iterate(merged, accepted ? second : first);
+    CHECK(merged.iterations == 100);
+    CHECK(merged.solve_time == 0.75);
+}
+
+TEST_CASE("a refine rejected despite an optimal second status is still reported as inaccurate with the first iterate", "[mpc][osqp][refine][status]")
+{
+    const auto first = make_result(ctrlpp::solve_status::optimal, 1.0, 40, 0.25);
+    const auto second = make_result(ctrlpp::solve_status::optimal, 10.0, 60, 0.5);
+    const auto merged = ctrlpp::detail::merge_refined(first, second, false);
+
+    CHECK(merged.status == ctrlpp::solve_status::solved_inaccurate);
+    check_same_iterate(merged, first);
+    CHECK(merged.iterations == 100);
+    CHECK(merged.solve_time == 0.75);
+}
+
+TEST_CASE("the refine also runs without a linear slack weight and is no less accurate for it", "[mpc][osqp][refine]")
+{
+    const auto sys = make_tracking_plant();
+    const auto cfg = make_unweighted_tracking_config();
+    const Eigen::Vector2d target(10.0, 0.0);
+
+    auto refined = tracking_mpc::create(sys, cfg, ctrlpp::osqp_solver{});
+    auto unrefined = tracking_mpc::create(sys, cfg, make_unrefined_solver());
+    auto reference = tracking_mpc::create(sys, cfg, ctrlpp::osqp_solver{1e-10, 1e-10, 200000, false, true, true, false});
+    REQUIRE(refined.has_value());
+    REQUIRE(unrefined.has_value());
+    REQUIRE(reference.has_value());
+
+    Eigen::Vector2d x = Eigen::Vector2d::Zero();
+    std::int64_t refined_iterations = 0;
+    std::int64_t unrefined_iterations = 0;
+    double refined_error = 0.0;
+    double unrefined_error = 0.0;
+    for(std::int32_t step = 0; step < 80; ++step)
+    {
+        auto u = refined->solve(x, target);
+        auto u_unrefined = unrefined->solve(x, target);
+        auto u_reference = reference->solve(x, target);
+        REQUIRE(u.has_value());
+        REQUIRE(u_unrefined.has_value());
+        REQUIRE(u_reference.has_value());
+        CHECK(u->status == ctrlpp::solve_result_status::converged);
+
+        refined_iterations += refined->diagnostics().iterations;
+        unrefined_iterations += unrefined->diagnostics().iterations;
+        refined_error = std::max(refined_error, (u->input - u_reference->input).lpNorm<Eigen::Infinity>());
+        unrefined_error = std::max(unrefined_error, (u_unrefined->input - u_reference->input).lpNorm<Eigen::Infinity>());
+        x = sys.A * x + sys.B * u->input;
+    }
+    CHECK(refined_iterations > unrefined_iterations);
+    CHECK(refined_error <= unrefined_error + 1e-9);
+}
+
+TEST_CASE("the refine's iterations are reported and never exceed twice the iteration budget", "[mpc][osqp][refine][cost]")
+{
+    const auto sys = make_double_integrator();
+    const auto cfg = make_soft_bounded_config();
+    auto driver = refine_mpc::create(sys, cfg, ctrlpp::osqp_solver{});
+    REQUIRE(driver.has_value());
+
+    Eigen::Vector4d x(1.0, 0.0, -0.5, 0.0);
+    std::int32_t changed_steps = 0;
+    for(std::int32_t step = 0; step < 50; ++step)
+    {
+        auto u = driver->solve(x);
+        REQUIRE(u.has_value());
+        CAPTURE(step, driver->diagnostics().iterations);
+        CHECK(driver->diagnostics().iterations <= 2 * default_max_iter);
+
+        // Warm-started controllers diverge in history once the refine has fired, so the comparison is made
+        // between cold controllers that share the current state and nothing else.
+        auto refined = refine_mpc::create(sys, cfg, ctrlpp::osqp_solver{});
+        auto unrefined = refine_mpc::create(sys, cfg, make_unrefined_solver());
+        REQUIRE(refined.has_value());
+        REQUIRE(unrefined.has_value());
+        auto u_refined = refined->solve(x);
+        auto u_unrefined = unrefined->solve(x);
+        REQUIRE(u_refined.has_value());
+        REQUIRE(u_unrefined.has_value());
+
+        const std::int32_t refined_iterations = refined->diagnostics().iterations;
+        const std::int32_t unrefined_iterations = unrefined->diagnostics().iterations;
+        CAPTURE(refined_iterations, unrefined_iterations);
+        CHECK(refined_iterations <= 2 * default_max_iter);
+        if((u_refined->input - u_unrefined->input).lpNorm<Eigen::Infinity>() > 1e-6)
+        {
+            ++changed_steps;
+            CHECK(refined_iterations > unrefined_iterations);
+        }
+        else
+            CHECK(refined_iterations == unrefined_iterations);
+        x = sys.A * x + sys.B * u->input;
+    }
+    CHECK(changed_steps >= 1);
+}
+
+TEST_CASE("setup refuses a refine tolerance OSQP could not use", "[mpc][osqp][refine][settings]")
+{
+    SECTION("a negative or non-finite tolerance is refused")
+    {
+        const double unusable = GENERATE(-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity());
+        CAPTURE(unusable);
+        const auto refused = setup_with(1e-3, unusable);
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error() == ctrlpp::osqp_setup_error::setup_failed);
+    }
+
+    SECTION("a zero tolerance is refused when the absolute tolerance is zero too")
+    {
+        const auto refused = setup_with(0.0, 0.0);
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error() == ctrlpp::osqp_setup_error::setup_failed);
+    }
+
+    SECTION("a zero tolerance is accepted beside a positive absolute tolerance")
+    {
+        CHECK(setup_with(1e-3, 0.0).has_value());
+    }
 }
