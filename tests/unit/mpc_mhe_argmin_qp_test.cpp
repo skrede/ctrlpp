@@ -1,6 +1,7 @@
 #include "ctrlpp/mpc/argmin_qp_solver.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 // Catch2 exits non-zero from a binary with no registered test, so this case stays outside the gate.
 TEST_CASE("mpc and mhe on argmin_qp_solver gate", "[mpc][mhe][argmin][qp]")
@@ -688,6 +689,51 @@ TEST_CASE("mpc solves the semidefinite, zero-level and vacuous-row terminal sets
 #if defined(CTRLPP_HAS_OSQP)
         require_terminal_solve(set, ctrlpp::osqp_solver{eps_terminal, eps_terminal});
 #endif
+    }
+}
+
+// x+ = x + u with x <= 1 over one step: tracking 10 from 0, or regulating from 10, the hard bound's multiplier is 8,
+// so the soft optimum is x1 = 1 + max(0, (8 - w) / (2 + rho)).
+TEST_CASE("mpc on argmin_qp_solver holds a soft state bound exactly once the linear weight exceeds its multiplier", "[mpc][argmin][qp][exact-penalty]")
+{
+    using scalar = Eigen::Matrix<double, 1, 1>;
+    using scalar_mpc = ctrlpp::mpc<double, 1, 1, ctrlpp::argmin_qp_solver>;
+    constexpr double rho = 1e4;
+    const ctrlpp::discrete_state_space<double, 1, 1, 1> sys{scalar::Ones(), scalar::Ones(), scalar::Ones(), scalar::Zero()};
+    const auto controller_for = [&](double w)
+    {
+        const ctrlpp::mpc_config<double, 1, 1> cfg{
+                .horizon = 1,
+                .Q = scalar::Ones(),
+                .R = scalar::Ones(),
+                .Qf = scalar::Ones(),
+                .x_max = scalar::Ones(),
+                .soft_penalty = rho,
+                .soft_linear_penalty = w,
+        };
+        return ctrlpp::test::constructed(scalar_mpc::create(sys, cfg, ctrlpp::argmin_qp_solver{1e-9, 1e-9, 200000, false, true, true}));
+    };
+
+    SECTION("tracking a constant reference beyond the bound")
+    {
+        for(double w : {0.0, 4.0, 8.1, 1e3})
+        {
+            CAPTURE(w);
+            auto controller = controller_for(w);
+            const auto out = controller.solve(scalar::Zero(), scalar::Constant(10.0));
+            REQUIRE(out.has_value());
+            REQUIRE(out->status == ctrlpp::solve_result_status::converged);
+            CHECK_THAT(out->input(0), Catch::Matchers::WithinAbs(1.0 + std::max(0.0, (8.0 - w) / (2.0 + rho)), 1e-7));
+        }
+    }
+
+    SECTION("regulating from beyond the bound")
+    {
+        auto controller = controller_for(1e3);
+        const auto out = controller.solve(scalar::Constant(10.0));
+        REQUIRE(out.has_value());
+        REQUIRE(out->status == ctrlpp::solve_result_status::converged);
+        CHECK_THAT(out->input(0), Catch::Matchers::WithinAbs(-9.0, 1e-7));
     }
 }
 

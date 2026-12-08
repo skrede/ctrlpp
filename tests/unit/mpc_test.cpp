@@ -14,6 +14,7 @@
 #include <utility>
 #include <variant>
 #include <optional>
+#include <functional>
 #include <type_traits>
 
 namespace {
@@ -59,6 +60,46 @@ struct mock_qp_solver
         return result;
     }
 };
+
+// The sinks are caller-owned, so they outlive the move of the solver into the controller.
+struct recording_qp_solver
+{
+    using scalar_type = double;
+
+    ctrlpp::qp_problem<double> last_setup;
+    std::optional<std::reference_wrapper<ctrlpp::qp_problem<double>>> posed;
+    std::optional<std::reference_wrapper<ctrlpp::qp_update<double>>> handed;
+    std::optional<std::reference_wrapper<const Eigen::VectorXd>> scripted;
+
+    auto setup(const ctrlpp::qp_problem<double>& problem) -> ctrlpp::expected<void, mock_setup_error>
+    {
+        last_setup = problem;
+        if(posed)
+            posed->get() = problem;
+        return {};
+    }
+
+    auto solve(const ctrlpp::qp_update<double>& update) -> ctrlpp::qp_result<double>
+    {
+        if(handed)
+            handed->get() = update;
+        const Eigen::Index n_dec = last_setup.P.cols();
+        ctrlpp::qp_result<double> result;
+        result.status = ctrlpp::solve_status::optimal;
+        result.x = Eigen::VectorXd::Zero(n_dec);
+        if(scripted && scripted->get().size() == n_dec)
+            result.x = scripted->get();
+        result.y = Eigen::VectorXd::Zero(last_setup.A.rows());
+        result.objective = 0.0;
+        result.solve_time = 0.001;
+        result.iterations = 5;
+        result.primal_residual = 1e-6;
+        result.dual_residual = 1e-6;
+        return result;
+    }
+};
+
+static_assert(ctrlpp::qp_solver<recording_qp_solver>);
 
 // Double integrator: NX=2, NU=1
 constexpr std::size_t NX = 2;
@@ -740,4 +781,228 @@ TEST_CASE("mpc with Qf unset refuses every Riccati failure with the solve's own 
 
     // No section for singular_r: create refuses that R first, as singular_input_weight, by the same test on the same operand.
     // No section for schur_failed: no finite input is known on which the real Schur iteration fails to converge.
+}
+
+namespace
+{
+
+using recording_mpc = ctrlpp::mpc<double, NX, NU, recording_qp_solver>;
+
+auto soft_box_config(int horizon) -> ctrlpp::mpc_config<double, NX, NU>
+{
+    auto cfg = make_config(horizon);
+    cfg.x_min = Eigen::Vector2d::Constant(-1.0);
+    cfg.x_max = Eigen::Vector2d::Constant(1.0);
+    return cfg;
+}
+
+auto recording_controller(const ctrlpp::mpc_config<double, NX, NU>& cfg, ctrlpp::qp_problem<double>& posed, ctrlpp::qp_update<double>& handed) -> recording_mpc
+{
+    recording_qp_solver solver;
+    solver.posed = std::ref(posed);
+    solver.handed = std::ref(handed);
+    return make_controller<recording_mpc>(make_double_integrator(), cfg, std::move(solver));
+}
+
+auto expected_slack_cost(int horizon, const Eigen::Vector2d& weight) -> Eigen::VectorXd
+{
+    const auto nx = static_cast<Eigen::Index>(NX);
+    Eigen::VectorXd cost(2 * horizon * nx);
+    for(Eigen::Index k = 0; k < horizon; ++k)
+        for(Eigen::Index i = 0; i < nx; ++i)
+        {
+            cost(k * nx + i) = weight(i);
+            cost(horizon * nx + k * nx + i) = weight(i);
+        }
+    return cost;
+}
+
+// Each overload makes the first solve on its own controller, so a cost an earlier solve wrote cannot pass for it.
+template <typename Solve>
+void require_slack_cost_handed(const char* overload, const ctrlpp::mpc_config<double, NX, NU>& cfg, const Eigen::VectorXd& cost, Solve solve)
+{
+    INFO(overload);
+    ctrlpp::qp_problem<double> posed;
+    ctrlpp::qp_update<double> handed;
+    auto controller = recording_controller(cfg, posed, handed);
+    REQUIRE(posed.q.size() == 37);
+    CHECK(posed.q.tail(cost.size()) == cost);
+
+    REQUIRE(solve(controller).has_value());
+    REQUIRE(handed.q.size() == 37);
+    CHECK(handed.q.tail(cost.size()) == cost);
+}
+
+void require_slack_cost_on_every_overload(const ctrlpp::mpc_config<double, NX, NU>& cfg, const Eigen::VectorXd& cost)
+{
+    const Eigen::Vector2d x0{0.5, -0.5};
+    const Eigen::Vector2d reference{2.0, 0.0};
+    const std::vector<Eigen::Vector2d> references(static_cast<std::size_t>(cfg.horizon + 1), reference);
+
+    require_slack_cost_handed("solve(x0)", cfg, cost, [&](recording_mpc& c) { return c.solve(x0); });
+    require_slack_cost_handed("solve(x0, y_ref)", cfg, cost, [&](recording_mpc& c) { return c.solve(x0, reference); });
+    require_slack_cost_handed("solve(x0, span)", cfg, cost, [&](recording_mpc& c) { return c.solve(x0, std::span<const Eigen::Vector2d>{references}); });
+}
+
+}
+
+TEST_CASE("mpc hands every solve overload the linear slack cost", "[mpc][exact-penalty]")
+{
+    constexpr int N = 5;
+    auto cfg = soft_box_config(N);
+
+    SECTION("per-state linear weights")
+    {
+        cfg.soft_state_linear_penalty = Eigen::Vector2d{3.0, 7.0};
+        require_slack_cost_on_every_overload(cfg, expected_slack_cost(N, Eigen::Vector2d{3.0, 7.0}));
+    }
+
+    SECTION("a uniform linear weight")
+    {
+        cfg.soft_linear_penalty = 1e3;
+        require_slack_cost_on_every_overload(cfg, expected_slack_cost(N, Eigen::Vector2d::Constant(1e3)));
+    }
+}
+
+TEST_CASE("mpc poses each softened state bound with nonnegative upper and lower slacks", "[mpc][exact-penalty]")
+{
+    constexpr int N = 5;
+    const auto nx = static_cast<Eigen::Index>(NX);
+    const auto nu = static_cast<Eigen::Index>(NU);
+    const Eigen::Vector2d rho{2.0, 5.0};
+    auto cfg = soft_box_config(N);
+    cfg.soft_state_penalty = rho;
+
+    ctrlpp::qp_problem<double> posed;
+    ctrlpp::qp_update<double> handed;
+    auto controller = recording_controller(cfg, posed, handed);
+
+    const Eigen::Index state_row = (N + 1) * nx;
+    const Eigen::Index sign_row = state_row + N * nx;
+    const Eigen::Index slack_col = (N + 1) * nx + N * nu;
+    const Eigen::Index n_slack = 2 * N * nx;
+    REQUIRE(posed.P.cols() == 37);
+    REQUIRE(posed.A.rows() == 42);
+    REQUIRE(posed.A.cols() == 37);
+    REQUIRE(sign_row + n_slack == posed.A.rows());
+    REQUIRE(slack_col + n_slack == posed.P.cols());
+
+    const Eigen::MatrixXd P = posed.P;
+    const Eigen::MatrixXd A = posed.A;
+
+    SECTION("P weighs both slack halves with each state's quadratic weight")
+    {
+        const Eigen::VectorXd slack_weights = rho.replicate(2 * N, 1);
+        CHECK(P.bottomRightCorner(n_slack, n_slack) == Eigen::MatrixXd(slack_weights.asDiagonal()));
+        CHECK(P.topRightCorner(slack_col, n_slack) == Eigen::MatrixXd::Zero(slack_col, n_slack));
+    }
+
+    SECTION("each relaxed state row holds x, minus the upper slack and plus the lower slack")
+    {
+        for(Eigen::Index k = 1; k <= N; ++k)
+            for(Eigen::Index i = 0; i < nx; ++i)
+            {
+                CAPTURE(k, i);
+                const Eigen::Index row = state_row + (k - 1) * nx + i;
+                const Eigen::Index upper = slack_col + (k - 1) * nx + i;
+                const Eigen::Index lower = upper + N * nx;
+                CHECK(A(row, k * nx + i) == 1.0);
+                CHECK(A(row, upper) == -1.0);
+                CHECK(A(row, lower) == 1.0);
+                CHECK(A.row(row).tail(n_slack).cwiseAbs().sum() == 2.0);
+            }
+    }
+
+    SECTION("the sign rows bound every slack column below by zero")
+    {
+        CHECK(A.block(sign_row, slack_col, n_slack, n_slack) == Eigen::MatrixXd::Identity(n_slack, n_slack));
+        CHECK(A.block(sign_row, 0, n_slack, slack_col) == Eigen::MatrixXd::Zero(n_slack, slack_col));
+        CHECK(posed.l.tail(n_slack) == Eigen::VectorXd::Zero(n_slack));
+        CHECK(posed.u.tail(n_slack) == Eigen::VectorXd::Constant(n_slack, std::numeric_limits<double>::infinity()));
+    }
+}
+
+TEST_CASE("mpc poses no slack without soft state bounds", "[mpc][exact-penalty]")
+{
+    constexpr int N = 5;
+    const auto unslacked_width = static_cast<Eigen::Index>((N + 1) * NX + N * NU);
+    const Eigen::Vector2d x0{0.5, -0.5};
+    ctrlpp::qp_problem<double> posed;
+    ctrlpp::qp_update<double> handed;
+
+    SECTION("hard state bounds")
+    {
+        auto cfg = soft_box_config(N);
+        cfg.hard_state_constraints = true;
+        auto controller = recording_controller(cfg, posed, handed);
+        REQUIRE(posed.P.cols() == 17);
+        CHECK(posed.P.cols() == unslacked_width);
+        CHECK(posed.A.rows() == 22);
+        REQUIRE(posed.q.size() == 17);
+        CHECK(posed.q == Eigen::VectorXd::Zero(17));
+        REQUIRE(controller.solve(x0).has_value());
+        REQUIRE(handed.q.size() == 17);
+        CHECK(handed.q == Eigen::VectorXd::Zero(17));
+    }
+
+    SECTION("no state bounds")
+    {
+        auto controller = recording_controller(make_config(N), posed, handed);
+        REQUIRE(posed.P.cols() == 17);
+        CHECK(posed.P.cols() == unslacked_width);
+        CHECK(posed.A.rows() == 12);
+        REQUIRE(posed.q.size() == 17);
+        CHECK(posed.q == Eigen::VectorXd::Zero(17));
+        REQUIRE(controller.solve(x0).has_value());
+        REQUIRE(handed.q.size() == 17);
+        CHECK(handed.q == Eigen::VectorXd::Zero(17));
+    }
+}
+
+TEST_CASE("mpc keeps the slack rows at a zero linear weight", "[mpc][exact-penalty]")
+{
+    constexpr int N = 5;
+    const auto n_slack = static_cast<Eigen::Index>(2 * N * NX);
+    auto cfg = soft_box_config(N);
+    cfg.soft_linear_penalty = 0.0;
+
+    ctrlpp::qp_problem<double> posed;
+    ctrlpp::qp_update<double> handed;
+    auto controller = recording_controller(cfg, posed, handed);
+    CHECK(posed.P.cols() == 37);
+    CHECK(posed.A.rows() == 42);
+    REQUIRE(posed.q.size() == 37);
+    CHECK(posed.q.tail(n_slack) == Eigen::VectorXd::Zero(n_slack));
+
+    REQUIRE(controller.solve(Eigen::Vector2d{0.5, -0.5}).has_value());
+    REQUIRE(handed.q.size() == 37);
+    CHECK(handed.q.tail(n_slack) == Eigen::VectorXd::Zero(n_slack));
+}
+
+TEST_CASE("mpc reads the slack sign rows into the overall violation and not the terminal one", "[mpc][exact-penalty]")
+{
+    constexpr int N = 5;
+    const auto nx = static_cast<Eigen::Index>(NX);
+    const auto nu = static_cast<Eigen::Index>(NU);
+    auto cfg = soft_box_config(N);
+    Eigen::Matrix<double, 4, 2> H;
+    H << Eigen::Matrix2d::Identity(), -Eigen::Matrix2d::Identity();
+    cfg.terminal_constraint_set = ctrlpp::polytopic_set<double, NX>{H, Eigen::Vector4d::Ones()};
+
+    // A negative upper slack satisfies its relaxed row and violates only its sign row, so only the overall figure, which
+    // reads the sign rows, may report it.
+    const Eigen::Index slack_col = (N + 1) * nx + N * nu;
+    Eigen::VectorXd primal = Eigen::VectorXd::Zero(slack_col + 2 * N * nx);
+    primal(slack_col) = -0.5;
+
+    recording_qp_solver solver;
+    solver.scripted = std::cref(primal);
+    auto controller = make_controller<recording_mpc>(make_double_integrator(), cfg, std::move(solver));
+    REQUIRE(controller.solve(Eigen::Vector2d::Zero()).has_value());
+
+    const auto diagnostics = controller.diagnostics();
+    CHECK(diagnostics.max_terminal_constraint_violation == 0.0);
+    CHECK(diagnostics.max_constraint_violation == 0.5);
+    CHECK(diagnostics.total_slack == 0.5);
+    CHECK(diagnostics.max_path_constraint_violation == 0.0);
 }

@@ -867,3 +867,70 @@ TEST_CASE("mpc on osqp_solver holds a soft state bound exactly once the linear w
         CHECK(controller->diagnostics().max_terminal_constraint_violation == 0.0);
     }
 }
+
+TEST_CASE("mpc on osqp_solver weighs each state's slack with its own linear weight", "[mpc][osqp][exact-penalty]")
+{
+    using DecoupledMpc = ctrlpp::mpc<double, 2, 2, ctrlpp::osqp_solver>;
+    const Eigen::Matrix2d identity = Eigen::Matrix2d::Identity();
+    const ctrlpp::discrete_state_space<double, 2, 2, 2> sys{identity, identity, identity, Eigen::Matrix2d::Zero()};
+    // Regulating x0_i toward the bound 1 with unit weights gives the hard multipliers mu_i = x0_i - 2, here (8, 2), so the
+    // soft optimum is x1_i = 1 + max(0, (mu_i - w_i) / (2 + rho_i)).
+    const Eigen::Vector2d x0{10.0, 4.0};
+    ctrlpp::mpc_config<double, 2, 2> cfg{
+            .horizon = 1,
+            .Q = identity,
+            .R = identity,
+            .Qf = identity,
+            .x_max = Eigen::Vector2d::Ones(),
+            .soft_penalty = 1.0,
+    };
+
+    const auto require_x1 = [&](const Eigen::Vector2d& expected)
+    {
+        auto controller = DecoupledMpc::create(sys, cfg, ctrlpp::osqp_solver{1e-10, 1e-10, 100000, false, true, true});
+        REQUIRE(controller.has_value());
+        auto out = controller->solve(x0);
+        REQUIRE(out.has_value());
+        REQUIRE(out->status == ctrlpp::solve_result_status::converged);
+        const Eigen::Vector2d x1 = x0 + out->input;
+        CHECK_THAT(x1(0), WithinAbs(expected(0), 1e-8));
+        CHECK_THAT(x1(1), WithinAbs(expected(1), 1e-8));
+    };
+
+    SECTION("a uniform weight above both multipliers holds both bounds")
+    {
+        cfg.soft_linear_penalty = 9.0;
+        require_x1({1.0, 1.0});
+    }
+
+    SECTION("a uniform weight between the multipliers gives way on the first state only")
+    {
+        cfg.soft_linear_penalty = 3.0;
+        require_x1({1.0 + 5.0 / 3.0, 1.0});
+    }
+
+    SECTION("per-state weights each above their own multiplier hold both bounds")
+    {
+        cfg.soft_state_linear_penalty = Eigen::Vector2d{9.0, 3.0};
+        require_x1({1.0, 1.0});
+    }
+
+    SECTION("a per-state weight below its own multiplier gives way on that state only")
+    {
+        cfg.soft_state_linear_penalty = Eigen::Vector2d{9.0, 1.0};
+        require_x1({1.0, 1.0 + 1.0 / 3.0});
+    }
+
+    SECTION("per-state weights replace the uniform scalar")
+    {
+        cfg.soft_state_linear_penalty = Eigen::Vector2d{4.0, 3.0};
+        require_x1({1.0 + 4.0 / 3.0, 1.0});
+    }
+
+    SECTION("zero per-state linear weights leave the per-state quadratic penalty")
+    {
+        cfg.soft_state_penalty = Eigen::Vector2d{1.0, 7.0};
+        cfg.soft_state_linear_penalty = Eigen::Vector2d{0.0, 0.0};
+        require_x1({1.0 + 8.0 / 3.0, 1.0 + 2.0 / 9.0});
+    }
+}
