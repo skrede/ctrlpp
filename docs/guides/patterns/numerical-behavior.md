@@ -448,7 +448,9 @@ otherwise produce silent corruption through intermediate overflow:
   that hold a NaN, a lower bound of `+inf`, an upper bound of `-inf` or a lower
   bound above its upper bound; a rate bound with a NaN or negative entry; a
   non-finite, structurally asymmetric or indefinite cost weight; and a
-  non-finite or non-positive penalty on an active soft constraint. Equal bounds,
+  non-finite or non-positive penalty on an active soft constraint, except that
+  linear MPC's linear slack weight may be zero and is refused only when it is
+  non-finite or negative. Equal bounds,
   an infinite bound in its open direction and a rate bound of zero or `+inf`
   are accepted.
 

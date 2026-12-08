@@ -145,13 +145,13 @@ with additional cost $\rho \sum_i \epsilon_i$.
 ctrlpp softens the path and terminal constraints this way, with one
 non-negative slack per constraint and stage and a per-constraint weight
 $\rho$ (`path_penalty`, `terminal_penalty`); the state and input bounds stay
-hard. This differs from ctrlpp's linear `mpc`, which softens its state bounds
-with a quadratic penalty instead. Borrelli et al. allow an added quadratic term
+hard. ctrlpp's linear `mpc` softens its state bounds the same way, with an
+added quadratic term. Borrelli et al. allow an added quadratic term
 and require the linear weight to exceed the largest optimal multiplier of the
 hard problem, so that, for a strictly convex cost with strong duality, the
 softened problem returns the hard solution whenever one exists
-[1, Eqs. (12.44)--(12.47), pp. 264--265]. ctrlpp only requires each $\rho$ to
-be finite and positive.
+[1, Eqs. (12.44)--(12.47), pp. 264--265]. For `nmpc`, ctrlpp only requires
+each $\rho$ to be finite and positive.
 
 ## Stability
 

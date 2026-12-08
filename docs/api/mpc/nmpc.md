@@ -241,7 +241,7 @@ Two alternatives are deliberately not implemented. Validating at the first solve
 
 `nmpc` shares the failure contract documented for [mpc](mpc.md); its
 softening differs (a linear penalty on non-negative slacks of the path and terminal constraints,
-where `mpc` puts a quadratic penalty on its state bounds). Every `solve` overload returns
+where `mpc` puts a linear plus quadratic penalty on non-negative slacks of its state bounds). Every `solve` overload returns
 `ctrlpp::expected<solve_output<Scalar, NU>, solver_error>`:
 
 - The **success branch** holds a `solve_output` whose `input` field is the first

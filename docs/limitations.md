@@ -32,7 +32,7 @@ heading or beside the claim it qualifies, and this page links every one of them,
 
 - [mpc: no offset-free formulation exists](api/mpc/mpc.md#no-offset-free-formulation-exists) -- there is no disturbance model or estimator coupling, so a constant disturbance leaves a steady-state offset.
 - [mpc: tracking has no steady-state input target](api/mpc/mpc.md#tracking-has-no-steady-state-input-target) -- the input is penalized about zero, so a reference that needs a nonzero input settles short of it.
-- [mpc: the softened state bounds are not an exact penalty](api/mpc/mpc.md#the-softened-state-bounds-are-not-an-exact-penalty) -- the quadratic slack penalty violates an active bound even when the hard problem is feasible.
+- [mpc: the exact penalty holds only above the multipliers](api/mpc/mpc.md#the-exact-penalty-holds-only-above-the-multipliers) -- the softened bounds return the hard solution only while each linear weight exceeds the hard problem's multipliers, which the controller does not check.
 - [mpc: each terminal-set function computes a different set](api/mpc/mpc.md#each-terminal-set-function-computes-a-different-set) -- one routine computes a robust control-invariant set and the other the maximal output-admissible set, both for at most four states.
 - [mpc: terminal sets](api/mpc/mpc.md#terminal-sets) -- the inscribed box is not invariant, and the ellipsoid's state faces are not checked to straddle zero.
 - [MPC theory: the terminal constraint set](background/mpc.md#terminal-constraint-set-mathcalx_f) -- what each terminal-set construction guarantees.

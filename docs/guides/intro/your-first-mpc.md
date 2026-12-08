@@ -129,8 +129,10 @@ At every time step:
 | `x_min/max` | State constraints (e.g., velocity limits), softened by default |
 
 `Qf` is left unset, so the terminal cost is the DARE solution. The velocity limits
-are softened: the QP may exceed them at a quadratic cost set by `soft_penalty`, so
-they hold only approximately: in this run the velocity peaks at 2.0018. Set
+are softened: the QP may exceed them at a cost linear in the excess, weighted by
+`soft_linear_penalty`, plus a quadratic one, weighted by `soft_penalty`. While the
+linear weight exceeds the problem's multipliers, the limits hold to the solver's
+tolerance: in this run the velocity peaks at 2.0000. Set
 `.hard_state_constraints = true` to pose them as hard constraints; see
 [soft state constraints](../../api/mpc/mpc.md#soft-state-constraints).
 

@@ -81,7 +81,8 @@ and small input dimensions.
 
 Keep both states and inputs as decision variables. ctrlpp's `mpc` stacks
 $z = [x_0^\top, \ldots, x_N^\top, u_0^\top, \ldots, u_{N-1}^\top]^\top$,
-followed by the slacks of the softened state bounds when they are present:
+followed by the upper and lower slacks of the softened state bounds when they
+are present:
 
 $$
 \min_z \; \frac{1}{2} z^\top P \, z + q^\top z
@@ -90,11 +91,13 @@ $$
 
 The rows of $A_c$ hold, in order, $x_0$ pinned to the measured state, the
 dynamics $x_{k+1} - A x_k - B u_k = 0$ as equality rows, then the state, input,
-rate and terminal-set rows that are configured. This is the canonical form OSQP
-and argmin's sparse solver accept.
+rate and terminal-set rows that are configured, and, after the terminal-set
+rows, the slacks' sign rows when the state bounds are softened. This is the
+canonical form OSQP and argmin's sparse solver accept.
 
-This has $N \cdot (n_x + n_u) + n_x$ decision variables, plus $N n_x$ slacks
-when the state bounds are softened, but the matrices are block-sparse, enabling
+This has $N \cdot (n_x + n_u) + n_x$ decision variables, plus $2 N n_x$ slacks
+and $2 N n_x$ sign rows when the state bounds are softened, but the matrices
+are block-sparse, enabling
 efficient specialized solvers. The sparse formulation keeps the states as
 variables and the dynamics as equality constraints, so a solver can exploit its
 sparsity [1, Sec. 11.3.1, p. 218]. The controller warm-starts each solve from
@@ -115,20 +118,39 @@ MPC naturally incorporates [1, Sec. 11.1, pp. 211--212]:
 Hard state constraints can render the QP infeasible if the dynamics cannot
 satisfy them from the current state. Soft constraints add slack variables
 with penalty weights to maintain feasibility
-[1, Sec. 12.6, pp. 263--265]. ctrlpp's `mpc` adds one free slack $s_i$ per
-state and stage $i = 1, \ldots, N$ and penalizes it quadratically:
+[1, Sec. 12.6, Eqs. (12.46)--(12.47), p. 265]. ctrlpp's `mpc` adds two
+nonnegative slacks $s_i^{+}$ and $s_i^{-}$ per state and stage
+$i = 1, \ldots, N$ and penalizes them with a linear and a quadratic term:
 
 $$
-x_{\min} \le x_i - s_i \le x_{\max},
-\qquad \text{with the added cost} \quad \frac{1}{2} \sum_{i=1}^{N} s_i^\top \operatorname{diag}(\rho) \, s_i
+x_{\min} \le x_i - s_i^{+} + s_i^{-} \le x_{\max}, \quad s_i^{\pm} \ge 0,
+\qquad \text{with the added cost} \quad \sum_{i=1}^{N} \big( w^\top (s_i^{+} + s_i^{-}) + \tfrac{1}{2} (s_i^{+})^\top \operatorname{diag}(\rho)\, s_i^{+} + \tfrac{1}{2} (s_i^{-})^\top \operatorname{diag}(\rho)\, s_i^{-} \big)
 $$
 
-where $\rho$ is `soft_penalty`, or `soft_state_penalty` per state. At the
-optimum $s_i$ is $x_i$ minus its projection onto the box, so the added cost is
-$\tfrac{1}{2} \rho \, \operatorname{dist}(x_i, [x_{\min}, x_{\max}])^2$.
-This penalty is inexact: a bound whose multiplier in the hard problem is $\mu$
-is still violated by about $\mu / \rho$ when the hard problem is feasible, for
-every finite $\rho$. The input, rate and terminal-set rows are never softened.
+where $w$ is `soft_linear_penalty`, or `soft_state_linear_penalty` per state,
+and $\rho$ is `soft_penalty`, or `soft_state_penalty` per state. At the optimum
+at most one slack of each pair is nonzero, and it equals the distance of that
+state component from its bounds, so a component at distance $d$ adds
+$w_j d + \tfrac{1}{2} \rho_j d^2$. This is Borrelli et al.'s penalty (12.46),
+whose quadratic weight corresponds to $\rho / 2$ here.
+
+By their condition (12.47), if the linear weight exceeds the largest optimal
+multiplier of the hard problem's state-bound rows, and the quadratic weight is
+nonnegative, the softened problem returns the hard problem's solution whenever
+the hard problem is feasible. The book states this for one weight shared by all
+rows, assuming a strictly convex cost and an optimal multiplier that exists.
+The same argument applied to each state's rows gives a per-state version: the
+hard solution is returned when every $w_j$ exceeds the largest multiplier among
+state $j$'s bound rows over the horizon. That version follows from the book's
+argument and is not stated in the book. The multipliers depend on the state,
+the reference and the horizon, so the condition belongs to the operating point
+rather than to the design, and the controller does not check it; exactness also
+holds only to the QP backend's tolerance (see
+[the mpc API page](../api/mpc/mpc.md#soft-state-constraints)). With $w = 0$ the
+penalty is quadratic only and inexact: a bound whose multiplier in the hard
+problem is $\mu$ is still violated by about $\mu / \rho$ when the hard problem
+is feasible, for every finite $\rho$. The input, rate and terminal-set rows are
+never softened.
 
 ## Terminal Cost and Stability
 
@@ -190,7 +212,10 @@ closed loop is recursively feasible and the origin is asymptotically stable
 (`hard_state_constraints = false`). With softened state constraints the
 optimization admits state-bound violations at a penalty, so the feasibility and
 cost-decrease argument changes and the statement does not apply as written.
-Tracking a nonzero reference is also outside it.
+Where each linear weight exceeds the hard problem's multipliers at every visited
+state, each solve returns the hard solution to the backend's tolerance, so the
+closed loop is the hard controller's along that trajectory; the controller does
+not check this. Tracking a nonzero reference is also outside the statement.
 
 ## Reference Tracking
 
