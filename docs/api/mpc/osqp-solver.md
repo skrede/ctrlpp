@@ -39,10 +39,12 @@ explicit osqp_solver(double eps_abs = 1e-3,
                      std::int32_t max_iter = 4000,
                      bool verbose = false,
                      bool warm_starting = true,
-                     bool polishing = true);
+                     bool polishing = true,
+                     bool refine = true,
+                     double refine_eps_rel = 1e-6);
 ```
 
-Constructs the solver with OSQP settings. The tolerances and the iteration budget are OSQP's own defaults; `polishing` defaults to on here, where OSQP ships it off.
+Constructs the solver with OSQP settings and the adapter's refine. The tolerances and the iteration budget are OSQP's own defaults; `polishing` defaults to on here, where OSQP ships it off. `refine` and `refine_eps_rel` are not OSQP settings.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
@@ -52,6 +54,8 @@ Constructs the solver with OSQP settings. The tolerances and the iteration budge
 | `verbose` | `false` | Print solver progress |
 | `warm_starting` | `true` | Enable primal/dual warm-starting |
 | `polishing` | `true` | Enable solution polishing |
+| `refine` | `true` | Re-solve a solve whose polish failed; see [Refining a solve whose polish failed](#refining-a-solve-whose-polish-failed) |
+| `refine_eps_rel` | `1e-6` | Relative tolerance of that re-solve, which runs at `min(eps_rel, refine_eps_rel)`. Must be finite and nonnegative, and nonzero when `eps_abs` is zero, or `setup` refuses it with `osqp_setup_error::setup_failed`, whether `refine` is on or off |
 
 ### Preset constructor
 
@@ -66,7 +70,7 @@ Constructs the solver from a backend-agnostic accuracy/speed preset instead of i
 | `qp_preset::accuracy` | on | The QP solution feeds a tolerance-sensitive consumer, or tight constraint feasibility is required. |
 | `qp_preset::speed` | off | Warm-resolve linear MPC, where the unpolished iterate already meets the control tolerance and the per-step polish refinement is unnecessary. |
 
-Without polishing, OSQP stops once the primal residual is within `eps_abs + eps_rel * max(‖Ax‖∞, ‖z‖∞)`, so a constraint can be exceeded by up to that amount. The regulation example's first input is -1.0016 against `|u| <= 1`. Polishing re-solves on the active set and normally lands on the bound, but when polishing fails OSQP keeps the unpolished iterate. Use `qp_preset::accuracy` together with a tighter `eps_abs` and `eps_rel` when a bound must hold to a tighter tolerance.
+Without polishing, OSQP stops once the primal residual is within `eps_abs + eps_rel * max(‖Ax‖∞, ‖z‖∞)`, so a constraint can be exceeded by up to that amount. The regulation example's first input is -1.0016 against `|u| <= 1`. Polishing re-solves on the active set and normally lands on the bound. When polishing fails, `osqp_solver` solves the QP once more at a tighter relative tolerance, as [Refining a solve whose polish failed](#refining-a-solve-whose-polish-failed) describes. Under `qp_preset::speed` no polish runs, so none fails and the refine never runs: on the four-state double integrator described in that section, the first input at the default linear slack weight then stays off by up to 0.129 (see [the limitation](#with-polishing-off-the-refine-never-runs)). Use `qp_preset::accuracy` together with a tighter `eps_abs` and `eps_rel` when a bound must hold to a tighter tolerance.
 
 `qp_preset` (defined in `ctrlpp/mpc/qp_types.h`) is shared across every backend modeling the `qp_solver` concept, so a call site can pick the accuracy/speed tradeoff independently of the chosen solver:
 
@@ -83,7 +87,7 @@ Defined in `<ctrlpp/mpc/qp_types.h>` beside `solve_status`, the plain value enum
 ```cpp
 enum class osqp_setup_error : std::uint8_t {
     settings_allocation_failed,  // OSQPSettings_new returned null
-    setup_failed                 // osqp_setup rejected the data or settings, or could not allocate its workspace
+    setup_failed                 // refine_eps_rel is invalid, or osqp_setup rejected the data or settings, or could not allocate its workspace
 };
 ```
 
@@ -95,7 +99,7 @@ enum class osqp_setup_error : std::uint8_t {
 ctrlpp::expected<void, osqp_setup_error> setup(const qp_problem<double>& problem);
 ```
 
-Fallible setup: initializes the OSQP workspace from a QP problem (cost matrices P, q and constraint matrices A, l, u). Only the upper triangle of `P` is passed to OSQP, which is the convention `qp_problem::P` follows. Every call first releases the previous workspace, so a refused setup leaves none. Returns an empty `expected` on success and an `osqp_setup_error` on failure. This is the only setup API and is available in every build, including `-fno-exceptions` builds.
+Fallible setup: initializes the OSQP workspace from a QP problem (cost matrices P, q and constraint matrices A, l, u). Only the upper triangle of `P` is passed to OSQP, which is the convention `qp_problem::P` follows. Every call first releases the previous workspace, so a refused setup leaves none. A `refine_eps_rel` the constructor table rules out is refused next, with `osqp_setup_error::setup_failed`, before OSQP is called. Returns an empty `expected` on success and an `osqp_setup_error` on failure. This is the only setup API and is available in every build, including `-fno-exceptions` builds.
 
 An absent bound side is passed to OSQP in its own convention, `OSQP_INFTY` (1e30 in a double build). A lower bound at or below `-OSQP_INFTY`, including `-inf`, is passed as `-OSQP_INFTY`, and an upper bound at or above `+OSQP_INFTY`, including `+inf`, as `+OSQP_INFTY`. OSQP does not map an IEEE infinity itself: its duality gap would evaluate `inf * 0` to NaN, and every solve would run to `max_iter`. Every other value, NaN included, is passed unchanged. A lower bound of `+inf` or an upper bound of `-inf` poses an empty row rather than an absent side, so it is passed unchanged and OSQP's `l <= u` check refuses it with `osqp_setup_error::setup_failed`. A problem whose `l` or `u` length differs from the row count of A is refused the same way.
 
@@ -115,6 +119,29 @@ The bounds are mapped to `OSQP_INFTY` as at setup, into buffers sized at setup, 
 - OSQP refuses the update, for example an empty row from an infinite initial state. OSQP keeps the previous q, l and u on a refused update, so solving anyway would answer the previous problem;
 - no setup has succeeded yet.
 
+### Refining a solve whose polish failed
+
+OSQP stops when the dual residual is small relative to the largest of `‖q‖∞`, `‖A^T y‖∞` and `‖P x‖∞`. `mpc` puts the linear slack weight of its [soft state constraints](mpc.md#soft-state-constraints) into `q` whether or not a bound is active, so at the default tolerances a soft-constrained `mpc` can stop early, on an iterate that polishing then fails to correct. Take 50 closed-loop steps of the four-state, two-input double integrator: two decoupled axes with a step of 0.1, horizon 20, `Q = I`, `R = 0.1 I`, `|u| <= 1`, `|x| <= 5`, from `x_0 = (1, 0, -0.5, 0)`, never reaching a state bound. At the default `soft_linear_penalty` of 1e3, its first input differs from that of the hard problem solved to 1e-9 by up to 0.129 without the refine, and by 7.2e-7 with it.
+
+The refine runs when polishing is on, OSQP reports the problem solved and the polish failed, that is, `status_polish` is negative, which includes a linear-system error while polishing. A polish that finds no active set has not failed. The refine warm-starts OSQP from the first solve's primal and dual iterate and solves once more at `eps_rel = min(eps_rel, refine_eps_rel)`, every other setting unchanged, polishing included. It runs at most once per call, and the re-solve has the same `max_iter`, so a solve takes at most `2 * max_iter` iterations. The original settings are restored before `solve` returns.
+
+A re-solve that OSQP reports solved is returned as `solve_status::optimal`, whether or not its own polish succeeds. Any other re-solve is discarded: the first iterate is returned as `solve_status::solved_inaccurate`, never as `optimal`, and `mpc` reports it as `solve_result_status::solved_inaccurate`. OSQP is then warm-started back onto that iterate, so the next solve continues from the iterate returned. Either way, the reported iterations and solve time cover both solves. With `refine = false`, `solve` returns OSQP's result unchanged.
+
+The refine also runs at a linear weight of 0, wherever a polish fails. Its cost was measured over closed loops with the refine on and off, at the default tolerances: on the double integrator above; on the program of [Your first MPC](../../guides/intro/your-first-mpc.md); on the scalar example under [soft state constraints](mpc.md#soft-state-constraints); and on a tracking problem for the two-state double integrator of that guide, with horizon 20, `Q = I`, `R = 0.1`, `|u| <= 3`, position within 5 and velocity within 2, driven from rest at the origin to a position of 10 over 80 steps. Once a refined input differs, the two loops visit different states, so the difference in iterations is not the refine's cost alone.
+
+| Problem | Linear weight | Solves | Refined | Iterations, on / off | Largest solve, on / off |
+|---------|---------------|--------|---------|----------------------|-------------------------|
+| Double integrator | 0 | 50 | 0 | 1250 / 1250 | 25 / 25 |
+| Double integrator | 1e3 | 50 | 2 | 1425 / 1350 | 125 / 75 |
+| Your first MPC | 0 | 101 | 0 | 5650 / 5650 | 425 / 425 |
+| Your first MPC | 1e3 | 101 | 7 | 4175 / 3625 | 175 / 75 |
+| Scalar example | 0 | 1 | 0 | 100 / 100 | 100 / 100 |
+| Scalar example | 1e3 | 1 | 0 | 50 / 50 | 50 / 50 |
+| Tracking | 0 | 80 | 14 | 28925 / 4175 | 2850 / 175 |
+| Tracking | 1e3 | 80 | 62 | 13000 / 4425 | 1750 / 175 |
+
+The tracking problem without a linear weight is the costliest case measured: its largest solve rises from 175 to 2850 iterations, within the bound of 8000.
+
 ## Limitations
 
 ### The adapter checks the bound lengths, not the cost vector or the warm start
@@ -122,6 +149,10 @@ The bounds are mapped to `OSQP_INFTY` as at setup, into buffers sized at setup, 
 `setup` refuses an `l` or `u` whose length differs from the row count of `A`, and OSQP's own data check refuses a `P` that is not `n x n` for `n = P.cols()`, an `A` that is not `m x n`, an empty `q` and an `l > u` row, all as `osqp_setup_error::setup_failed`. The length of `q` is not checked: OSQP reads `n` entries from it. `solve` refuses an `l` or `u` whose length is neither 0 nor the posed row count, but a non-empty `q`, `warm_x` or `warm_y` is read for the posed length (`n`, `n` and `m` entries) without a check, so a shorter vector is read past its end and a longer one is read only up to that length. `mpc` always passes vectors of the posed lengths. A caller driving `osqp_solver` directly owns those lengths.
 
 `solve` before a successful `setup`, or after a refused one, returns `solve_status::error` without solving. A second `setup` builds a new workspace for the new problem, so no warm start carries over.
+
+### With polishing off the refine never runs
+
+The refine is triggered by a failed polish, so with `polishing = false`, as under `qp_preset::speed`, an iterate the stopping test accepted too early is returned as `optimal`: on the double integrator of [the refine's section](#refining-a-solve-whose-polish-failed), the first input at the default linear slack weight stays off by up to 0.129. Where that matters, use `qp_preset::accuracy`, or a tighter `eps_rel`.
 
 ## Type Aliases
 

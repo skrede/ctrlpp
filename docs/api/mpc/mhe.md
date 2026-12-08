@@ -347,9 +347,9 @@ the window estimate is `5.67` on the first solve and `4.34` after 40 steps, whil
 ### The solver cannot be configured
 
 `mhe` default-constructs its `Solver` and offers no way to pass a configured instance, so the backend runs at its
-default settings; `osqp_solver`, for example, runs with polishing on. Other settings take a wrapper type, named as
-`Solver`, whose default constructor builds the backend with them and whose `setup` and `solve` forward to it. With
-the OSQP 1.0.0 library, a polish that finds no active set prints
+default settings; `osqp_solver`, for example, runs with polishing and the refine on. Other settings take a wrapper
+type, named as `Solver`, whose default constructor builds the backend with them and whose `setup` and `solve` forward
+to it. With the OSQP 1.0.0 library, a polish that finds no active set prints
 `Polishing not needed - no active set detected at optimal point` to standard output even though `verbose` is off,
 once per window solve; the usage example above prints it.
 

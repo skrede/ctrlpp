@@ -49,6 +49,7 @@ heading or beside the claim it qualifies, and this page links every one of them,
 - [nmhe: only the path constraint is softened](api/mpc/nmhe.md#only-the-path-constraint-is-softened) -- the state bounds and the residual bound stay hard.
 - [nmhe: the NLP derivatives are always finite differences](api/mpc/nmhe.md#the-nlp-derivatives-are-always-finite-differences) -- the model Jacobians are used only by the embedded EKF.
 - [osqp_solver: the adapter checks the bound lengths, not the cost vector or the warm start](api/mpc/osqp-solver.md#the-adapter-checks-the-bound-lengths-not-the-cost-vector-or-the-warm-start) -- the other vectors are read for the posed length unchecked.
+- [osqp_solver: with polishing off the refine never runs](api/mpc/osqp-solver.md#with-polishing-off-the-refine-never-runs) -- under `qp_preset::speed` an iterate the stopping test accepted too early is returned as optimal.
 - [argmin_qp_solver: the adapter leaves every dimension check to argmin](api/mpc/argmin-qp-solver.md#the-adapter-leaves-every-dimension-check-to-argmin) -- and a refused re-setup leaves the earlier problem posed.
 - [nlopt_solver: the auglag variants penalize only the equality rows](api/mpc/nlopt-solver.md#the-auglag-variants-penalize-only-the-equality-rows) -- the inequalities and bounds go to the inner solver.
 - [nlopt_solver: the adapter checks no dimension itself](api/mpc/nlopt-solver.md#the-adapter-checks-no-dimension-itself) -- the constraint row bounds are read unchecked.
