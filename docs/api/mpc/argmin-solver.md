@@ -172,9 +172,10 @@ equality or a finite lower side, `c_upper - c` for a finite upper side.
 The result's `status` maps argmin's status: `converged`, `ftol_reached` and `xtol_reached` to `optimal`;
 `max_iterations`, `budget_exhausted` and `maxeval_reached` to `max_iterations`; `time_limit_reached` to `time_limit`;
 `stalled`, `roundoff_limited`, `objective_stalled`, `line_search_failed` and `trust_region_step_rejected` to
-`solved_inaccurate`; `invalid_problem`, `diverged`, `aborted` and `running` to `error`. `stop_criterion` names the test,
-as the [nmpc diagnostics](nmpc.md) list it. `primal_residual` is argmin's constraint violation. `solve_time` is the
-timed driver's wall time, and `0` under the step-budget driver, which reads no clock.
+`solved_inaccurate`; `invalid_problem`, `diverged`, `aborted`, `running`, `non_finite_evaluation` and
+`inner_solve_failed` to `error`. `stop_criterion` names the test, as the [nmpc diagnostics](nmpc.md) list it.
+`primal_residual` is argmin's constraint violation. `solve_time` is the timed driver's wall time, and `0` under the
+step-budget driver, which reads no clock.
 
 `argmin_solver` satisfies `nlp_stepper` as well as `nlp_solver`; the controllers call only `solve` and `solve_into`.
 

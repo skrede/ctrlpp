@@ -621,12 +621,12 @@ against a host golden within a derived bound, and reports what it measured about
 itself while doing so. Measured on a NUCLEO-H753ZI (STM32H753ZI, Cortex-M7 with
 a double-precision FPU), built with `arm-none-eabi-gcc (Arch Repository) 16.2.0`
 at `-Os` with exceptions and RTTI off, newlib-nano, Eigen 3.4.0 with
-`EIGEN_STACK_ALLOCATION_LIMIT=8192`, and the backend at argmin's pinned
-revision, `0a638cb87b6e959f7cb7b49f0afa34f137b93b69`. The image reads
-its posture off the hardware and prints it: the core at 64 MHz from the internal
-oscillator with no PLL, both L1 caches off, 7 flash wait states, code in flash,
-data and stack in DTCM, the heap in AXI SRAM, no interrupt enabled, one bare
-superloop.
+`EIGEN_STACK_ALLOCATION_LIMIT=8192`, and the backend at argmin revision
+`0a638cb87b6e959f7cb7b49f0afa34f137b93b69`, the revision these figures were
+measured with. The image reads its posture off the hardware and prints it: the
+core at 64 MHz from the internal oscillator with no PLL, both L1 caches off, 7
+flash wait states, code in flash, data and stack in DTCM, the heap in AXI SRAM,
+no interrupt enabled, one bare superloop.
 
 **EVERY FIGURE IN THIS SUBSECTION BELONGS TO THAT TOOLCHAIN, THAT FIXED-SIZE
 ALLOCATION LIMIT, THAT SCALAR AND THAT POSTURE.** None of them carries over to a
@@ -720,10 +720,10 @@ and 21,560 in steady state, which "Stack cost of the predictive controller row"
 below measures against the same backend sources.
 
 **Compile ceiling.** At `EIGEN_STACK_ALLOCATION_LIMIT=8192` and `double`, with
-the leg's own flags and the backend at the pinned revision, the largest decision
-dimension of the predictive row that compiles is `NV = 32` (`NX = 2, NH = 10`
-and `NX = 10, NH = 2`, one input), and `NV = 33` does not (`NX = 1, NH = 16` and
-`NX = 16, NH = 1`). The first object to trip is an `NV x NV` fixed-size matrix
+the leg's own flags and the backend at the revision above, the one this leg was
+measured with, the largest decision dimension of the predictive row that
+compiles is `NV = 32` (`NX = 2, NH = 10` and `NX = 10, NH = 2`, one input), and
+`NV = 33` does not (`NX = 1, NH = 16` and `NX = 16, NH = 1`). The first object to trip is an `NV x NV` fixed-size matrix
 in the backend's SQP state buffers, built on the first solve, and the library's
 assertion reads `8712 <= 8192`. This is the mechanism behind the host ceiling of
 `NV = 128` in "The largest configuration that COMPILES" below, at a limit
@@ -1538,9 +1538,9 @@ point on this row saturated either window.
 
 **THE BACKEND REVISION IS PART OF EVERY FIGURE IN THIS SECTION.** All of them
 were measured against argmin at commit
-`0a638cb87b6e959f7cb7b49f0afa34f137b93b69`, fetched from an empty tree at the
-revision this project pins and read back out of the fetched source rather than
-out of the pin that selected it. The frames above are an output of inlining that
+`0a638cb87b6e959f7cb7b49f0afa34f137b93b69`, fetched from an empty tree at that
+revision and read back out of the fetched source rather than out of the pin that
+selected it. The frames above are an output of inlining that
 backend's templates, so **figures taken against two revisions of it are not
 comparable**, and a figure from this section quoted without the commit beside it
 is one a reader cannot re-derive. Re-run the instrument under your own pairing
@@ -1614,8 +1614,8 @@ runtime-horizon `nmpc_dynamic` path cannot.
 period at the worst case.** No runtime-horizon optimizer runs on either board.
 The one predictive figure on silicon is the default `nmpc` at the shipped pin
 (`NV = 17`, `MaxM = 12`), on the NUCLEO-H753ZI's timing image (build id
-`44f2c869bd6c62e017c2c33e8ef34e1e5e2aa156`, linked against the pinned argmin
-revision `0a638cb87b6e959f7cb7b49f0afa34f137b93b69`;
+`44f2c869bd6c62e017c2c33e8ef34e1e5e2aa156`, linked against argmin at revision
+`0a638cb87b6e959f7cb7b49f0afa34f137b93b69`, the revision it was measured with;
 `scripts/board_capture_fixtures/timing.txt`,
 `arm-none-eabi-gcc` 16.2.0, 64 MHz with both caches off; see "On silicon: the
 NUCLEO-H753ZI leg" above). There, one solve and its plant step took a median of

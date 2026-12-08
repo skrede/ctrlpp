@@ -74,6 +74,8 @@ constexpr solve_status map_argmin_status(argmin::solver_status s)
         case argmin::solver_status::diverged:
         case argmin::solver_status::aborted:
         case argmin::solver_status::running:
+        case argmin::solver_status::non_finite_evaluation:
+        case argmin::solver_status::inner_solve_failed:
             return solve_status::error;
     }
     return solve_status::error;
@@ -105,6 +107,8 @@ constexpr nlp_stop_criterion map_argmin_stop_criterion(argmin::solver_status s)
         case argmin::solver_status::diverged:
         case argmin::solver_status::aborted:
         case argmin::solver_status::running:
+        case argmin::solver_status::non_finite_evaluation:
+        case argmin::solver_status::inner_solve_failed:
             return nlp_stop_criterion::other;
     }
     return nlp_stop_criterion::other;

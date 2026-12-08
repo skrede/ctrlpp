@@ -7,6 +7,10 @@
 #include "ctrlpp/mpc/argmin_solver.h"
 #include "ctrlpp/mpc/argmin_policies.h"
 
+#include "ctrlpp/mpc/detail/argmin_options.h"
+
+#include <argmin/result/status.h>
+
 #include <argmin/solver/convergence.h>
 
 #include <catch2/catch_test_macros.hpp>
@@ -23,9 +27,9 @@ namespace
 constexpr std::size_t nx = 2;
 constexpr std::size_t nu = 1;
 constexpr std::size_t nh = 5;
-constexpr int nv         = static_cast<int>((nh + 1) * nx + nh * nu);
-constexpr int max_m      = static_cast<int>(nx * (nh + 1));
-constexpr double dt      = 0.1;
+constexpr int nv = static_cast<int>((nh + 1) * nx + nh * nu);
+constexpr int max_m = static_cast<int>(nx * (nh + 1));
+constexpr double dt = 0.1;
 constexpr int run_length = 221;
 
 struct double_integrator
@@ -36,15 +40,15 @@ struct double_integrator
     }
 };
 
-using solver_type     = ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp, true, nv, max_m>;
+using solver_type = ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp, true, nv, max_m>;
 using controller_type = ctrlpp::nmpc_static<double, nx, nu, nh, solver_type, double_integrator>;
 
 ctrlpp::nmpc_config<double, nx, nu> make_config()
 {
     ctrlpp::nmpc_config<double, nx, nu> config;
     config.horizon = static_cast<int>(nh);
-    config.Q       = 10.0 * Eigen::Matrix2d::Identity();
-    config.R       = 0.1 * Eigen::Matrix<double, 1, 1>::Identity();
+    config.Q = 10.0 * Eigen::Matrix2d::Identity();
+    config.R = 0.1 * Eigen::Matrix<double, 1, 1>::Identity();
     return config;
 }
 
@@ -93,7 +97,7 @@ TEST_CASE("leaving kkt_tol at its default reproduces the run that sets the backe
     explicit_default.kkt_tol = argmin::gradient_tolerance_criterion<>{}.threshold;
 
     const run_record defaulted = run(ctrlpp::argmin_settings<double>{});
-    const run_record pinned    = run(explicit_default);
+    const run_record pinned = run(explicit_default);
 
     REQUIRE(defaulted.all_solved);
     REQUIRE(pinned.all_solved);
@@ -127,7 +131,7 @@ TEST_CASE("the stopping test is passed through to the controller's diagnostics",
     SECTION("a one-evaluation budget under an unreachable threshold stops on the budget")
     {
         ctrlpp::argmin_settings<double> starved;
-        starved.kkt_tol  = 0.0;
+        starved.kkt_tol = 0.0;
         starved.max_eval = 1;
         const run_record limited = run(starved);
         REQUIRE(limited.all_solved);
@@ -144,9 +148,9 @@ TEST_CASE("the stopping test is passed through to the controller's diagnostics",
 TEST_CASE("a line search that accepts no step reports an inaccurate solve that stalled", "[argmin][diagnostics]")
 {
     ctrlpp::nlp_problem<double> uphill;
-    uphill.n_vars        = 2;
+    uphill.n_vars = 2;
     uphill.n_constraints = 0;
-    uphill.cost_cb          = [](std::span<const double> x) { return x[0] * x[0] + x[1] * x[1]; };
+    uphill.cost_cb = [](std::span<const double> x) { return x[0] * x[0] + x[1] * x[1]; };
     // The reported gradient has the wrong sign, so every search direction climbs the cost.
     uphill.gradient_cb = [](std::span<const double> x, std::span<double> g)
     {
@@ -165,4 +169,16 @@ TEST_CASE("a line search that accepts no step reports an inaccurate solve that s
     REQUIRE(result.status == ctrlpp::solve_status::solved_inaccurate);
     REQUIRE(result.stop_criterion == ctrlpp::nlp_stop_criterion::stalled);
     REQUIRE(result.x == x0);
+}
+
+TEST_CASE("argmin's non-finite evaluation and failed inner solve are errors with no named stopping test", "[argmin][diagnostics]")
+{
+    using argmin::solver_status;
+    using ctrlpp::detail::map_argmin_status;
+    using ctrlpp::detail::map_argmin_stop_criterion;
+
+    STATIC_REQUIRE(map_argmin_status(solver_status::non_finite_evaluation) == ctrlpp::solve_status::error);
+    STATIC_REQUIRE(map_argmin_status(solver_status::inner_solve_failed) == ctrlpp::solve_status::error);
+    STATIC_REQUIRE(map_argmin_stop_criterion(solver_status::non_finite_evaluation) == ctrlpp::nlp_stop_criterion::other);
+    STATIC_REQUIRE(map_argmin_stop_criterion(solver_status::inner_solve_failed) == ctrlpp::nlp_stop_criterion::other);
 }
