@@ -27,13 +27,14 @@ public:
     using scalar_type = double;
 
     explicit osqp_solver(double eps_abs = 1e-3, double eps_rel = 1e-3, std::int32_t max_iter = 4000, bool verbose = false, bool warm_starting = true, bool polishing = true,
-            bool refine = true, double refine_eps_rel = 1e-6)
+            bool refine = true, double refine_eps_rel = 1e-6, std::int32_t scaling = 2)
         : m_p_upper{}
         , m_solver{}
         , m_a{}
         , m_osqp_lower{}
         , m_osqp_upper{}
         , m_max_iter{max_iter}
+        , m_scaling{scaling}
         , m_warm_starting{warm_starting}
         , m_eps_abs{eps_abs}
         , m_eps_rel{eps_rel}
@@ -60,7 +61,7 @@ public:
     ctrlpp::expected<void, osqp_setup_error> setup(const qp_problem<double>& problem)
     {
         m_solver.reset();
-        if(!accepts_refine_tolerance())
+        if(!accepts_refine_tolerance() || !accepts_scaling())
             return ctrlpp::unexpected(osqp_setup_error::setup_failed);
         prepare_sparse_matrices(problem);
         if(problem.l.size() != m_n_constraints || problem.u.size() != m_n_constraints)
@@ -99,6 +100,7 @@ private:
     Eigen::VectorXd m_osqp_lower;
     Eigen::VectorXd m_osqp_upper;
     std::int32_t m_max_iter;
+    std::int32_t m_scaling;
     bool m_warm_starting;
     double m_eps_abs;
     double m_eps_rel;
@@ -123,6 +125,8 @@ private:
 
     bool accepts_refine_tolerance() const { return std::isfinite(m_refine_eps_rel) && m_refine_eps_rel >= 0.0 && (m_refine_eps_rel > 0.0 || m_eps_abs > 0.0); }
 
+    bool accepts_scaling() const { return m_scaling >= 0; }
+
     bool accepts_bound(const Eigen::VectorXd& bound) const { return bound.size() == 0 || bound.size() == m_n_constraints; }
 
     static const OSQPFloat* stage(const Eigen::VectorXd& bound, Eigen::VectorXd& buffer, void (&map)(const Eigen::VectorXd&, Eigen::VectorXd&))
@@ -141,6 +145,7 @@ private:
             settings->eps_abs = m_eps_abs;
             settings->eps_rel = m_eps_rel;
             settings->max_iter = m_max_iter;
+            settings->scaling = m_scaling;
             settings->verbose = m_verbose;
             settings->warm_starting = m_warm_starting;
             settings->polishing = m_polishing;

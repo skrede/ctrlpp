@@ -133,6 +133,31 @@ double scalar_bound_excess(double linear_penalty, double quadratic_penalty)
     return std::max(0.0, (8.0 - linear_penalty) / (2.0 + quadratic_penalty));
 }
 
+void check_converges_from_beyond_soft_bounds(double start, double linear_penalty)
+{
+    const auto sys = make_double_integrator();
+    const ctrlpp::mpc_config<double, NX, NU> cfg{
+            .horizon = 10,
+            .Q = Eigen::Matrix2d::Identity(),
+            .R = Eigen::Matrix<double, 1, 1>::Constant(0.1),
+            .x_min = Eigen::Vector2d::Constant(-5.0),
+            .x_max = Eigen::Vector2d::Constant(5.0),
+            .soft_linear_penalty = linear_penalty,
+    };
+    auto controller = OsqpMpc::create(sys, cfg, ctrlpp::osqp_solver{});
+    REQUIRE(controller.has_value());
+
+    Eigen::Vector2d x{start, 0.0};
+    for(std::int32_t step = 0; step < 30; ++step)
+    {
+        auto u = controller->solve(x);
+        CAPTURE(start, linear_penalty, step, controller->diagnostics().iterations);
+        REQUIRE(u.has_value());
+        CHECK(u->status == ctrlpp::solve_result_status::converged);
+        x = sys.A * x + sys.B * u->input;
+    }
+}
+
 } // namespace
 
 TEST_CASE("osqp_solver setup reports setup failure as an expected error", "[mpc][osqp]")
@@ -169,6 +194,17 @@ TEST_CASE("osqp_solver setup reports setup failure as an expected error", "[mpc]
             REQUIRE_FALSE(result.has_value());
             CHECK(result.error() == ctrlpp::osqp_setup_error::setup_failed);
         }
+    }
+
+    SECTION("a negative scaling count is refused as setup_failed and zero is accepted")
+    {
+        ctrlpp::osqp_solver negative{1e-3, 1e-3, osqp_default_max_iter, false, true, true, true, 1e-6, -1};
+        auto refused = negative.setup(problem);
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error() == ctrlpp::osqp_setup_error::setup_failed);
+
+        ctrlpp::osqp_solver unscaled{1e-3, 1e-3, osqp_default_max_iter, false, true, true, true, 1e-6, 0};
+        REQUIRE(unscaled.setup(problem).has_value());
     }
 
     SECTION("a setup that fails after OSQP has allocated leaves the solver reusable")
@@ -781,7 +817,8 @@ TEST_CASE("mpc on osqp_solver reports the terminal set rows' violation of its re
 
     SECTION("loose tolerances report the terminal rows' overshoot")
     {
-        auto controller = OsqpMpc::create(sys, cfg, ctrlpp::osqp_solver{1e-3, 1e-3, osqp_default_max_iter, false, true, false});
+        // The case needs a loose solution that overshoots the terminal set, which OSQP's own scaling of 10 gives here and the default of 2 does not.
+        auto controller = OsqpMpc::create(sys, cfg, ctrlpp::osqp_solver{1e-3, 1e-3, osqp_default_max_iter, false, true, false, true, 1e-6, 10});
         REQUIRE(controller.has_value());
         REQUIRE(controller->solve(x0).has_value());
         auto const reported = controller->diagnostics().max_terminal_constraint_violation;
@@ -933,4 +970,14 @@ TEST_CASE("mpc on osqp_solver weighs each state's slack with its own linear weig
         cfg.soft_state_linear_penalty = Eigen::Vector2d{0.0, 0.0};
         require_x1({1.0 + 8.0 / 3.0, 1.0 + 2.0 / 9.0});
     }
+}
+
+TEST_CASE("osqp_solver converges from a start beyond its soft state bounds at default settings", "[mpc][osqp][exact-penalty][scaling]")
+{
+    for(const double w : {0.0, 1e1, 1e2, 1e3, 1e4, 1e5})
+        check_converges_from_beyond_soft_bounds(10.0, w);
+
+    for(const double start : {6.0, 8.0, 12.0, 15.0, 20.0})
+        for(const double w : {0.0, 1e2, 1e3})
+            check_converges_from_beyond_soft_bounds(start, w);
 }

@@ -35,7 +35,7 @@ explicit argmin_qp_solver(double eps_abs = 1e-3,
                           bool polishing = true);
 ```
 
-Constructs the solver, binding argmin's stable QP contract: tolerances, iteration budget, warm start and polish. Its six arguments are the first six of `osqp_solver`'s constructor, with the same defaults; `osqp_solver`'s `refine` and `refine_eps_rel` have no counterpart here.
+Constructs the solver, binding argmin's stable QP contract: tolerances, iteration budget, warm start and polish. Its six arguments are the first six of `osqp_solver`'s constructor, with the same defaults; `osqp_solver`'s `refine`, `refine_eps_rel` and `scaling` have no counterpart here.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
@@ -46,7 +46,7 @@ Constructs the solver, binding argmin's stable QP contract: tolerances, iteratio
 | `warm_starting` | `true` | Enable primal/dual warm-starting |
 | `polishing` | `true` | Enable solution polishing |
 
-The operator-splitting knobs (rho, sigma, alpha, adaptive_rho) are not exposed and stay at argmin's defaults, because they are not part of argmin's stable QP contract.
+The operator-splitting knobs (rho, sigma, alpha, adaptive_rho) and the number of Ruiz scaling iterations are not exposed and stay at argmin's defaults, because they are not part of argmin's stable QP contract. argmin's default of 10 scaling iterations differs from `osqp_solver`'s default of 2.
 
 ### Preset constructor
 

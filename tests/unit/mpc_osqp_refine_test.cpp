@@ -79,6 +79,11 @@ ctrlpp::osqp_solver make_unrefined_solver()
     return ctrlpp::osqp_solver{1e-3, 1e-3, default_max_iter, false, true, true, false};
 }
 
+ctrlpp::osqp_solver make_solver_at_osqp_scaling(bool refine)
+{
+    return ctrlpp::osqp_solver{1e-3, 1e-3, default_max_iter, false, true, true, refine, 1e-6, 10};
+}
+
 ctrlpp::qp_result<double> make_result(ctrlpp::solve_status status, double base, std::int32_t iterations, double solve_time)
 {
     ctrlpp::qp_result<double> result;
@@ -224,7 +229,8 @@ TEST_CASE("the refine's iterations are reported and never exceed twice the itera
 {
     const auto sys = make_double_integrator();
     const auto cfg = make_soft_bounded_config();
-    auto driver = refine_mpc::create(sys, cfg, ctrlpp::osqp_solver{});
+    // At the default scaling of 2 the refine can fire here without moving u0 past 1e-6, so the case runs at OSQP's own 10.
+    auto driver = refine_mpc::create(sys, cfg, make_solver_at_osqp_scaling(true));
     REQUIRE(driver.has_value());
 
     Eigen::Vector4d x(1.0, 0.0, -0.5, 0.0);
@@ -238,8 +244,8 @@ TEST_CASE("the refine's iterations are reported and never exceed twice the itera
 
         // Warm-started controllers diverge in history once the refine has fired, so the comparison is made
         // between cold controllers that share the current state and nothing else.
-        auto refined = refine_mpc::create(sys, cfg, ctrlpp::osqp_solver{});
-        auto unrefined = refine_mpc::create(sys, cfg, make_unrefined_solver());
+        auto refined = refine_mpc::create(sys, cfg, make_solver_at_osqp_scaling(true));
+        auto unrefined = refine_mpc::create(sys, cfg, make_solver_at_osqp_scaling(false));
         REQUIRE(refined.has_value());
         REQUIRE(unrefined.has_value());
         auto u_refined = refined->solve(x);
