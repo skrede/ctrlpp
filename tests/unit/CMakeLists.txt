@@ -267,6 +267,11 @@ if (CTRLPP_BUILD_OSQP AND CTRLPP_TESTS_WITH_EXCEPTIONS)
     target_compile_options(mpc_osqp_test PRIVATE ${CTRLPP_WARNING_FLAGS})
     add_test(NAME mpc_osqp_test COMMAND mpc_osqp_test)
 
+    add_executable(mpc_osqp_refine_test "${CMAKE_CURRENT_LIST_DIR}/mpc_osqp_refine_test.cpp")
+    target_link_libraries(mpc_osqp_refine_test PRIVATE ctrlpp::osqp Catch2::Catch2WithMain)
+    target_compile_options(mpc_osqp_refine_test PRIVATE ${CTRLPP_WARNING_FLAGS})
+    add_test(NAME mpc_osqp_refine_test COMMAND mpc_osqp_refine_test)
+
     add_executable(terminal_set_test "${CMAKE_CURRENT_LIST_DIR}/terminal_set_test.cpp")
     target_link_libraries(terminal_set_test PRIVATE ctrlpp::osqp Catch2::Catch2WithMain)
     target_compile_options(terminal_set_test PRIVATE ${CTRLPP_WARNING_FLAGS})
