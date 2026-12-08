@@ -41,7 +41,7 @@ Eigen::SparseMatrix<Scalar, Eigen::ColMajor> build_cost_matrix(std::int32_t N, c
     const auto decision = decision_layout<NX, NU>(N, has_soft_constraints);
 
     std::vector<Eigen::Triplet<Scalar>> triplets;
-    triplets.reserve(static_cast<std::size_t>((N + 1) * nx * (nx + 1) / 2 + N * nu * (nu + 1) / 2 + decision.n_slack));
+    triplets.reserve(cost_triplet_reserve<NX, NU>(N, decision));
 
     for(std::int32_t k = 0; k < N; ++k)
         add_diagonal_block<Scalar, NX, NU>(triplets, k * nx, Q, nx);

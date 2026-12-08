@@ -92,10 +92,20 @@ inline qp_decision_layout decision_layout(std::int32_t N, bool has_soft_constrai
 template <std::size_t NX, std::size_t NU>
 inline std::size_t constraint_triplet_reserve(std::int32_t N, const qp_constraint_layout& layout, const qp_decision_layout& decision)
 {
-    constexpr int nx = static_cast<int>(NX);
-    constexpr int nu = static_cast<int>(NU);
-    return static_cast<std::size_t>((N + 1) * nx + N * nx * nx + N * nx * nu + (layout.input_row - layout.state_row) + 2 * decision.n_slack + (layout.rate_row - layout.input_row) +
+    constexpr Eigen::Index nx = static_cast<Eigen::Index>(NX);
+    constexpr Eigen::Index nu = static_cast<Eigen::Index>(NU);
+    const Eigen::Index n = static_cast<Eigen::Index>(N);
+    return static_cast<std::size_t>((n + 1) * nx + n * nx * nx + n * nx * nu + (layout.input_row - layout.state_row) + 2 * decision.n_slack + (layout.rate_row - layout.input_row) +
             2 * (layout.terminal_row - layout.rate_row));
+}
+
+template <std::size_t NX, std::size_t NU>
+inline std::size_t cost_triplet_reserve(std::int32_t N, const qp_decision_layout& decision)
+{
+    constexpr Eigen::Index nx = static_cast<Eigen::Index>(NX);
+    constexpr Eigen::Index nu = static_cast<Eigen::Index>(NU);
+    const Eigen::Index n = static_cast<Eigen::Index>(N);
+    return static_cast<std::size_t>((n + 1) * nx * (nx + 1) / 2 + n * nu * (nu + 1) / 2 + decision.n_slack);
 }
 
 }
