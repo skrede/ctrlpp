@@ -1586,8 +1586,35 @@ auto unbounded_state_penalty(double penalty, bool per_state)
     };
 }
 
+auto soft_state_linear_box(double weight, bool hard, bool per_state)
+{
+    return [=](ctrlpp::mpc_config<double, NX, NU>& cfg)
+    {
+        cfg.x_min = Eigen::Vector2d{-1.0, -1.0};
+        cfg.x_max = Eigen::Vector2d{1.0, 1.0};
+        cfg.hard_state_constraints = hard;
+        if(per_state)
+            cfg.soft_state_linear_penalty = Eigen::Vector2d{1.0, weight};
+        else
+            cfg.soft_linear_penalty = weight;
+    };
+}
+
+auto unbounded_state_linear_penalty(double weight, bool per_state)
+{
+    return [=](ctrlpp::mpc_config<double, NX, NU>& cfg)
+    {
+        if(per_state)
+            cfg.soft_state_linear_penalty = Eigen::Vector2d{1.0, weight};
+        else
+            cfg.soft_linear_penalty = weight;
+    };
+}
+
 const std::array<double, 6> invalid_penalties{0.0, -0.0, -denorm, -1.0, not_a_number, infinity};
 const std::array<double, 2> valid_penalties{denorm, 1.0};
+const std::array<double, 5> invalid_linear_penalties{-denorm, -1.0, not_a_number, infinity, -infinity};
+const std::array<double, 5> valid_linear_penalties{0.0, -0.0, denorm, 1.0, 1e3};
 
 }
 
@@ -1812,6 +1839,37 @@ TEST_CASE("Linear MPC refuses an invalid slack penalty only while its soft state
     CHECK(linear_outcome([](ctrlpp::mpc_config<double, NX, NU>& cfg) {
               soft_state_box(1.0, false, true)(cfg);
               cfg.soft_penalty = not_a_number;
+          })
+          == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
+}
+
+TEST_CASE("Linear MPC refuses an invalid linear slack weight only while its soft state constraints are active", "[mpc][configuration][hardening]")
+{
+    for(const bool per_state : {false, true})
+    {
+        for(const double weight : invalid_linear_penalties)
+        {
+            INFO("linear weight " << weight << (per_state ? " per state" : " uniform"));
+            CHECK(linear_outcome(soft_state_linear_box(weight, false, per_state)) == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
+
+            CHECK(linear_outcome(soft_state_linear_box(weight, true, per_state)) == linear_refusal(accepted));
+            CHECK(linear_outcome(unbounded_state_linear_penalty(weight, per_state)) == linear_refusal(accepted));
+        }
+        for(const double weight : valid_linear_penalties)
+        {
+            INFO("linear weight " << weight << (per_state ? " per state" : " uniform"));
+            CHECK(linear_outcome(soft_state_linear_box(weight, false, per_state)) == linear_refusal(accepted));
+        }
+    }
+
+    CHECK(linear_outcome([](ctrlpp::mpc_config<double, NX, NU>& cfg) {
+              soft_state_linear_box(1.0, false, true)(cfg);
+              cfg.soft_linear_penalty = not_a_number;
+          })
+          == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
+    CHECK(linear_outcome([](ctrlpp::mpc_config<double, NX, NU>& cfg) {
+              soft_state_linear_box(1e3, false, false)(cfg);
+              cfg.soft_penalty = 0.0;
           })
           == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
 }

@@ -45,6 +45,12 @@ bool penalty_is_valid(const Penalty& penalty)
     return penalty.allFinite() && (penalty.array() > 0).all();
 }
 
+template <typename Penalty>
+bool linear_penalty_is_valid(const Penalty& penalty)
+{
+    return penalty.allFinite() && (penalty.array() >= 0).all();
+}
+
 struct weight_refusals
 {
     controller_construction_error non_finite;
@@ -126,14 +132,16 @@ bool nmpc_penalties_are_valid(const Config& config)
     return (!path_slack || penalty_is_valid(config.path_penalty)) && (!terminal_slack || penalty_is_valid(config.terminal_penalty));
 }
 
-// The uniform penalty is checked even while a per-state one replaces it: it is
-// a configuration field with a valid default, so an invalid value is a mistake.
+// The uniform quadratic and linear weights are checked even while per-state ones replace them: they are
+// configuration fields with valid defaults, so an invalid value is a mistake.
 template <typename Config>
 bool mpc_penalties_are_valid(const Config& config)
 {
     const bool soft = (config.x_min || config.x_max) && !config.hard_state_constraints;
-    const bool uniform = std::isfinite(config.soft_penalty) && config.soft_penalty > 0;
-    return !soft || (uniform && (!config.soft_state_penalty || penalty_is_valid(*config.soft_state_penalty)));
+    const bool quadratic = std::isfinite(config.soft_penalty) && config.soft_penalty > 0 && (!config.soft_state_penalty || penalty_is_valid(*config.soft_state_penalty));
+    const bool linear = std::isfinite(config.soft_linear_penalty) && config.soft_linear_penalty >= 0 &&
+            (!config.soft_state_linear_penalty || linear_penalty_is_valid(*config.soft_state_linear_penalty));
+    return !soft || (quadratic && linear);
 }
 
 // The first violated rule is returned, in the order checked here; the admitted copy carries the drift-symmetrized
