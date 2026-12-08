@@ -123,6 +123,14 @@ inline void set_terminal_bounds(Eigen::VectorX<Scalar>& l, Eigen::VectorX<Scalar
             tset);
 }
 
+template <typename Scalar>
+inline void set_slack_bounds(Eigen::VectorX<Scalar>& l, Eigen::VectorX<Scalar>& u, Eigen::Index& row, Eigen::Index n)
+{
+    l.segment(row, n).setZero();
+    u.segment(row, n).setConstant(std::numeric_limits<Scalar>::infinity());
+    row += n;
+}
+
 }
 
 #endif

@@ -482,17 +482,17 @@ TEST_CASE("constraint matrix and bounds vectors agree with every block present",
     auto const du_max = (Eigen::Matrix<double, 1, 1>() << 0.5).finished();
 
     // Widest layout the formulation can pose: dynamics, softened state bounds,
-    // input bounds, input-rate bounds and a polytopic terminal set. A constraint
-    // matrix and a bounds pair of different heights describe two different
-    // problems, so the builders are compared against each other and against the
-    // block layout restated here, rather than through a solve that would hide a
-    // disagreement behind a backend rejection.
+    // input bounds, input-rate bounds, a polytopic terminal set and the sign rows
+    // of the softened slacks. A constraint matrix and a bounds pair of different
+    // heights describe two different problems, so the builders are compared
+    // against each other and against the block layout restated here, rather than
+    // through a solve that would hide a disagreement behind a backend rejection.
     auto const A_con = ctrlpp::detail::build_constraint_matrix<double, NX, NU>(N, sys.A, sys.B, x_min, x_max, true, u_min, u_max, du_max, tset);
-    auto const [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(N, Eigen::Vector2d::Zero(), x_min, x_max, u_min, u_max, du_max, tset);
+    auto const [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(N, Eigen::Vector2d::Zero(), x_min, x_max, true, u_min, u_max, du_max, tset);
 
     constexpr int nx = static_cast<int>(NX);
     constexpr int nu = static_cast<int>(NU);
-    Eigen::Index const expected_rows = (N + 1) * nx + N * nx + N * nu + N * nu + 8;
+    Eigen::Index const expected_rows = (N + 1) * nx + N * nx + N * nu + N * nu + 8 + 2 * N * nx;
 
     CHECK(A_con.rows() == expected_rows);
     CHECK(l.size() == expected_rows);

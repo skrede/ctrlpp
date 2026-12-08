@@ -36,6 +36,7 @@ protected:
     {
         rebuild_bounds(x0);
         apply_rate_constraint_update();
+        this->m_update.q.tail(this->m_slack_cost.size()) = this->m_slack_cost;
         apply_warm_start();
         auto result = this->m_solver.solve(this->m_update);
         populate_diagnostics(result);
@@ -63,8 +64,8 @@ private:
     void rebuild_bounds(const Vector<Scalar, NX>& x0)
     {
         std::int32_t N = this->m_config.horizon;
-        auto [l, u] = detail::build_bounds_vectors<Scalar, NX, NU>(
-                N, x0, this->m_config.x_min, this->m_config.x_max, this->m_config.u_min, this->m_config.u_max, this->m_config.du_max, this->m_config.terminal_constraint_set);
+        auto [l, u] = detail::build_bounds_vectors<Scalar, NX, NU>(N, x0, this->m_config.x_min, this->m_config.x_max, this->uses_soft_state_constraints(), this->m_config.u_min,
+                this->m_config.u_max, this->m_config.du_max, this->m_config.terminal_constraint_set);
         this->m_update.l = std::move(l);
         this->m_update.u = std::move(u);
     }
@@ -131,8 +132,8 @@ private:
         return solve_output<Scalar, NU>{.input = std::move(u0), .status = status};
     }
 
-    // The overall figure takes the rows as posed, where a soft state row carries its slack column, so an overshoot the
-    // slack absorbs is not counted there; the path figure takes the state bounds as stated, so it is.
+    // The overall figure takes the rows as posed, including the slack sign rows, so an overshoot the slacks absorb is
+    // not counted there; the path figure takes the state bounds as stated, so it is.
     void measure_constraints()
     {
         auto const& lay = this->m_layout;
@@ -144,7 +145,7 @@ private:
         d.max_constraint_violation = bound_violation(Ax, 0);
         d.max_path_constraint_violation = std::max(bound_violation(z.segment(nx, lay.input_row - lay.state_row), lay.state_row),
                 bound_violation(Ax.segment(lay.input_row, lay.terminal_row - lay.input_row), lay.input_row));
-        d.max_terminal_constraint_violation = bound_violation(Ax.segment(lay.terminal_row, lay.n_con - lay.terminal_row), lay.terminal_row);
+        d.max_terminal_constraint_violation = bound_violation(Ax.segment(lay.terminal_row, lay.slack_row - lay.terminal_row), lay.terminal_row);
 
         auto const slack_offset = this->m_n_x_total + this->m_config.horizon * nu;
         d.total_slack = z.segment(slack_offset, this->m_n_dec - slack_offset).cwiseAbs().sum();

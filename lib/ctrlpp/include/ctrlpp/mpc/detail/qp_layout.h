@@ -32,6 +32,14 @@ inline Eigen::Index terminal_constraint_rows(const std::optional<terminal_set<Sc
             *terminal_constraint);
 }
 
+// The cost matrix and the constraint matrix must agree on the decision width, so the slack count is decided here.
+template <std::size_t NX>
+inline Eigen::Index slack_columns(std::int32_t N, bool has_soft_constraints)
+{
+    constexpr int nx = static_cast<int>(NX);
+    return has_soft_constraints ? 2 * N * nx : 0;
+}
+
 // Every block's presence is read off the optionals here and only here, so the constraint matrix, the bounds vectors
 // and the per-solve rate-bound refresh cannot disagree on where a block starts or how tall the QP is.
 struct qp_constraint_layout
@@ -40,11 +48,12 @@ struct qp_constraint_layout
     Eigen::Index input_row;
     Eigen::Index rate_row;
     Eigen::Index terminal_row;
+    Eigen::Index slack_row;
     Eigen::Index n_con;
 };
 
 template <typename Scalar, std::size_t NX, std::size_t NU>
-inline qp_constraint_layout constraint_layout(std::int32_t N, const std::optional<Vector<Scalar, NX>>& x_min, const std::optional<Vector<Scalar, NX>>& x_max,
+inline qp_constraint_layout constraint_layout(std::int32_t N, const std::optional<Vector<Scalar, NX>>& x_min, const std::optional<Vector<Scalar, NX>>& x_max, bool has_soft_constraints,
         const std::optional<Vector<Scalar, NU>>& u_min, const std::optional<Vector<Scalar, NU>>& u_max, const std::optional<Vector<Scalar, NU>>& du_max,
         const std::optional<terminal_set<Scalar, NX>>& terminal_constraint)
 {
@@ -55,16 +64,9 @@ inline qp_constraint_layout constraint_layout(std::int32_t N, const std::optiona
     const Eigen::Index input_row = state_row + ((x_min.has_value() || x_max.has_value()) ? N * nx : 0);
     const Eigen::Index rate_row = input_row + ((u_min.has_value() || u_max.has_value()) ? N * nu : 0);
     const Eigen::Index terminal_row = rate_row + (du_max.has_value() ? N * nu : 0);
+    const Eigen::Index slack_row = terminal_row + terminal_constraint_rows<Scalar, NX>(terminal_constraint);
 
-    return {state_row, input_row, rate_row, terminal_row, terminal_row + terminal_constraint_rows<Scalar, NX>(terminal_constraint)};
-}
-
-// The cost matrix and the constraint matrix must agree on the decision width, so the slack count is decided here.
-template <std::size_t NX>
-inline Eigen::Index slack_columns(std::int32_t N, bool has_soft_constraints)
-{
-    constexpr int nx = static_cast<int>(NX);
-    return has_soft_constraints ? N * nx : 0;
+    return {state_row, input_row, rate_row, terminal_row, slack_row, slack_row + slack_columns<NX>(N, has_soft_constraints)};
 }
 
 struct qp_decision_layout
@@ -85,6 +87,15 @@ inline qp_decision_layout decision_layout(std::int32_t N, bool has_soft_constrai
     const Eigen::Index n_u_total = N * nu;
     const Eigen::Index n_slack = slack_columns<NX>(N, has_soft_constraints);
     return {n_x_total, n_u_total, n_slack, n_x_total + n_u_total + n_slack};
+}
+
+template <std::size_t NX, std::size_t NU>
+inline std::size_t constraint_triplet_reserve(std::int32_t N, const qp_constraint_layout& layout, const qp_decision_layout& decision)
+{
+    constexpr int nx = static_cast<int>(NX);
+    constexpr int nu = static_cast<int>(NU);
+    return static_cast<std::size_t>((N + 1) * nx + N * nx * nx + N * nx * nu + (layout.input_row - layout.state_row) + 2 * decision.n_slack + (layout.rate_row - layout.input_row) +
+            2 * (layout.terminal_row - layout.rate_row));
 }
 
 }

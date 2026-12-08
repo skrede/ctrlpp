@@ -356,7 +356,7 @@ TEST_CASE("mpc with mock solver", "[mpc]")
         REQUIRE(result.has_value());
 
         // With soft constraints: slack variables added
-        // Decision vars: (N+1)*NX + N*NU + N*NX = 6*2 + 5*1 + 5*2 = 27
+        // Decision vars: (N+1)*NX + N*NU + 2*N*NX = 6*2 + 5*1 + 2*5*2 = 37
         // Trajectory should still be same size
         auto traj = controller.trajectory();
         REQUIRE(traj.has_value());

@@ -42,6 +42,7 @@ protected:
     Eigen::VectorX<Scalar> m_last_primal;
     Eigen::VectorX<Scalar> m_last_dual;
     Eigen::VectorX<Scalar> m_constraint_product;
+    Eigen::VectorX<Scalar> m_slack_cost;
     mpc_diagnostics<Scalar> m_last_diagnostics;
     Vector<Scalar, NU> m_u_prev;
     bool m_has_solution;
@@ -64,6 +65,7 @@ protected:
         , m_last_primal{}
         , m_last_dual{}
         , m_constraint_product{}
+        , m_slack_cost{detail::build_slack_cost<Scalar, NX>(config.horizon, uses_soft_state_constraints(), config.soft_linear_penalty, config.soft_state_linear_penalty)}
         , m_last_diagnostics{}
         , m_u_prev{Vector<Scalar, NU>::Zero()}
         , m_has_solution{false}
@@ -91,7 +93,7 @@ protected:
     detail::qp_constraint_layout constraint_layout() const
     {
         return detail::constraint_layout<Scalar, NX, NU>(
-                m_config.horizon, m_config.x_min, m_config.x_max, m_config.u_min, m_config.u_max, m_config.du_max, m_config.terminal_constraint_set);
+                m_config.horizon, m_config.x_min, m_config.x_max, uses_soft_state_constraints(), m_config.u_min, m_config.u_max, m_config.du_max, m_config.terminal_constraint_set);
     }
 
     // Kept after setup because each solve measures the returned primal's violation of these rows.
@@ -112,9 +114,10 @@ protected:
 
         Vector<Scalar, NX> x0_dummy = Vector<Scalar, NX>::Zero();
         auto [l, u] = detail::build_bounds_vectors<Scalar, NX, NU>(
-                N, x0_dummy, m_config.x_min, m_config.x_max, m_config.u_min, m_config.u_max, m_config.du_max, m_config.terminal_constraint_set);
+                N, x0_dummy, m_config.x_min, m_config.x_max, use_soft, m_config.u_min, m_config.u_max, m_config.du_max, m_config.terminal_constraint_set);
 
         auto q = detail::build_cost_vector<Scalar, NX, NU>(N, m_n_dec, m_Q_state, m_Qf_state);
+        q.tail(m_slack_cost.size()) = m_slack_cost;
 
         return qp_problem<Scalar>{.P = std::move(P), .q = std::move(q), .A = m_constraint_matrix, .l = std::move(l), .u = std::move(u)};
     }

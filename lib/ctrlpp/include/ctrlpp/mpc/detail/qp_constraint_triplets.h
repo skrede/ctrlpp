@@ -68,10 +68,22 @@ inline void add_state_bound_triplets(std::vector<Eigen::Triplet<Scalar>>& trips,
         {
             Eigen::Index slack = n_x_total + n_u_total + (k - 1) * nx;
             for(Eigen::Index i = 0; i < nx; ++i)
+            {
                 trips.emplace_back(static_cast<int>(row + i), static_cast<int>(slack + i), Scalar{-1});
+                trips.emplace_back(static_cast<int>(row + i), static_cast<int>(slack + N * nx + i), Scalar{1});
+            }
         }
         row += nx;
     }
+}
+
+// OSQP and argmin bound only rows, so the slacks' signs are rows; without them a linear weight would reward a negative slack.
+template <typename Scalar>
+inline void add_slack_sign_triplets(std::vector<Eigen::Triplet<Scalar>>& trips, Eigen::Index& row, Eigen::Index slack_offset, Eigen::Index n_slack)
+{
+    for(Eigen::Index j = 0; j < n_slack; ++j)
+        trips.emplace_back(static_cast<int>(row + j), static_cast<int>(slack_offset + j), Scalar{1});
+    row += n_slack;
 }
 
 template <typename Scalar, std::size_t NX, std::size_t NU>

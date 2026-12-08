@@ -3,8 +3,7 @@
 
 // @cite rawlings2017 -- Rawlings, Mayne & Diehl, "Model Predictive Control: Theory, Computation, and Design", 2nd ed., 2017, Sec. 8.8.2
 // @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 11.3.1, pp. 218-219 (sparse QP form)
-// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 12.6, pp. 263-265 (soft-constraint slack penalties)
-//   (here the penalty is quadratic only, the form p. 265 advises against; Eq. (12.46) adds a linear term)
+// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 12.6, Eqs. (12.46)-(12.47), p. 265 (exact slack penalty)
 
 #include "ctrlpp/mpc/qp_types.h"
 #include "ctrlpp/mpc/terminal_set.h"
@@ -65,14 +64,12 @@ Eigen::SparseMatrix<Scalar, Eigen::ColMajor> build_constraint_matrix(std::int32_
         const std::optional<Vector<Scalar, NU>>& u_max, const std::optional<Vector<Scalar, NU>>& du_max, const std::optional<terminal_set<Scalar, NX>>& terminal_constraint = {})
 {
     constexpr int nx = static_cast<int>(NX);
-    constexpr int nu = static_cast<int>(NU);
 
-    const auto layout = constraint_layout<Scalar, NX, NU>(N, x_min, x_max, u_min, u_max, du_max, terminal_constraint);
+    const auto layout = constraint_layout<Scalar, NX, NU>(N, x_min, x_max, has_soft_constraints, u_min, u_max, du_max, terminal_constraint);
     const auto decision = decision_layout<NX, NU>(N, has_soft_constraints);
 
     std::vector<Eigen::Triplet<Scalar>> triplets;
-    triplets.reserve(static_cast<std::size_t>((N + 1) * nx + N * nx * nx + N * nx * nu + (layout.input_row - layout.state_row) + decision.n_slack +
-            (layout.rate_row - layout.input_row) + 2 * (layout.terminal_row - layout.rate_row)));
+    triplets.reserve(constraint_triplet_reserve<NX, NU>(N, layout, decision));
 
     Eigen::Index row = 0;
     add_dynamics_triplets<Scalar, NX, NU>(triplets, row, N, decision.n_x_total, A_sys, B_sys);
@@ -84,6 +81,7 @@ Eigen::SparseMatrix<Scalar, Eigen::ColMajor> build_constraint_matrix(std::int32_
         add_rate_bound_triplets<Scalar, NX, NU>(triplets, row, N, decision.n_x_total);
     if(terminal_constraint.has_value())
         add_terminal_set_triplets<Scalar, NX>(triplets, row, N * nx, *terminal_constraint);
+    add_slack_sign_triplets<Scalar>(triplets, row, decision.n_x_total + decision.n_u_total, decision.n_slack);
 
     Eigen::SparseMatrix<Scalar, Eigen::ColMajor> A(layout.n_con, decision.n_dec);
     A.setFromTriplets(triplets.begin(), triplets.end());
@@ -92,10 +90,10 @@ Eigen::SparseMatrix<Scalar, Eigen::ColMajor> build_constraint_matrix(std::int32_
 
 template <typename Scalar, std::size_t NX, std::size_t NU>
 std::pair<Eigen::VectorX<Scalar>, Eigen::VectorX<Scalar>> build_bounds_vectors(std::int32_t N, const Vector<Scalar, NX>& x0, const std::optional<Vector<Scalar, NX>>& x_min,
-        const std::optional<Vector<Scalar, NX>>& x_max, const std::optional<Vector<Scalar, NU>>& u_min, const std::optional<Vector<Scalar, NU>>& u_max,
+        const std::optional<Vector<Scalar, NX>>& x_max, bool has_soft_constraints, const std::optional<Vector<Scalar, NU>>& u_min, const std::optional<Vector<Scalar, NU>>& u_max,
         const std::optional<Vector<Scalar, NU>>& du_max, const std::optional<terminal_set<Scalar, NX>>& terminal_constraint = {})
 {
-    const auto layout = constraint_layout<Scalar, NX, NU>(N, x_min, x_max, u_min, u_max, du_max, terminal_constraint);
+    const auto layout = constraint_layout<Scalar, NX, NU>(N, x_min, x_max, has_soft_constraints, u_min, u_max, du_max, terminal_constraint);
 
     Eigen::VectorX<Scalar> l(layout.n_con);
     Eigen::VectorX<Scalar> u(layout.n_con);
@@ -110,6 +108,7 @@ std::pair<Eigen::VectorX<Scalar>, Eigen::VectorX<Scalar>> build_bounds_vectors(s
         set_rate_bounds<Scalar, NU>(l, u, row, N, *du_max);
     if(terminal_constraint.has_value())
         set_terminal_bounds<Scalar, NX>(l, u, row, *terminal_constraint);
+    set_slack_bounds<Scalar>(l, u, row, slack_columns<NX>(N, has_soft_constraints));
 
     return {std::move(l), std::move(u)};
 }

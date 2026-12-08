@@ -170,9 +170,9 @@ polytope<N> qp_terminal_rows(const ctrlpp::terminal_set<double, N>& tset, const 
     std::optional<ctrlpp::Vector<double, N>> const x_min{b.x_min}, x_max{b.x_max};
     std::optional<ctrlpp::Vector<double, M>> const u_min{b.u_min}, u_max{b.u_max}, du_max{};
     std::optional<ctrlpp::terminal_set<double, N>> const terminal{tset};
-    auto const layout = ctrlpp::detail::constraint_layout<double, N, M>(horizon, x_min, x_max, u_min, u_max, du_max, terminal);
+    auto const layout = ctrlpp::detail::constraint_layout<double, N, M>(horizon, x_min, x_max, false, u_min, u_max, du_max, terminal);
     Eigen::MatrixXd const matrix(ctrlpp::detail::build_constraint_matrix<double, N, M>(horizon, sys.A, sys.B, x_min, x_max, false, u_min, u_max, du_max, terminal));
-    auto const [lower, upper] = ctrlpp::detail::build_bounds_vectors<double, N, M>(horizon, ctrlpp::Vector<double, N>::Zero(), x_min, x_max, u_min, u_max, du_max, terminal);
+    auto const [lower, upper] = ctrlpp::detail::build_bounds_vectors<double, N, M>(horizon, ctrlpp::Vector<double, N>::Zero(), x_min, x_max, false, u_min, u_max, du_max, terminal);
     polytope<N> rows{.H = Eigen::Matrix<double, Eigen::Dynamic, static_cast<int>(N)>(0, N), .h = Eigen::VectorXd(0)};
     for(Eigen::Index r = layout.terminal_row; r < layout.n_con; ++r)
     {

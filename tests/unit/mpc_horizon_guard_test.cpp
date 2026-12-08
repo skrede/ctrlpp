@@ -105,7 +105,7 @@ auto nonlinear_config(int horizon) -> ctrlpp::nmpc_config<double, NX, NU>
 // change to either derivation without a matching change here is caught rather
 // than absorbed. Both are exact representability conditions on int, computed
 // from the per-step dimension contribution; neither is a chosen ceiling.
-constexpr int linear_horizon_bound = (std::numeric_limits<int>::max() - static_cast<int>(NX)) / (2 * static_cast<int>(NX) + 2 * static_cast<int>(NU));
+constexpr int linear_horizon_bound = (std::numeric_limits<int>::max() - static_cast<int>(NX)) / (4 * static_cast<int>(NX) + 2 * static_cast<int>(NU));
 constexpr int nonlinear_horizon_bound = (std::numeric_limits<int>::max() - static_cast<int>(NX)) / (static_cast<int>(NX) + 2 * static_cast<int>(NU));
 
 // The horizon the result-shape cases pose the problem at. It is a perfectly
@@ -2015,7 +2015,7 @@ TEST_CASE("Linear MPC poses one symmetric ellipsoid weight when the configured o
     {
         const std::optional<ctrlpp::terminal_set<double, NX>> set{ctrlpp::ellipsoidal_set<double, NX>{P, 1.0}};
         auto A = ctrlpp::detail::build_constraint_matrix<double, NX, NU>(shape_horizon, plant.A, plant.B, std::nullopt, std::nullopt, false, std::nullopt, std::nullopt, std::nullopt, set);
-        auto [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(shape_horizon, Eigen::Vector2d::Zero(), std::nullopt, std::nullopt, std::nullopt, std::nullopt, std::nullopt, set);
+        auto [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(shape_horizon, Eigen::Vector2d::Zero(), std::nullopt, std::nullopt, false, std::nullopt, std::nullopt, std::nullopt, set);
         return std::tuple{dense_entries(A), l, u};
     };
     auto const [A_symmetric, l_symmetric, u_symmetric] = encoded(symmetric);

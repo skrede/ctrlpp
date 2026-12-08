@@ -157,11 +157,11 @@ private:
         return result;
     }
 
-    // Both derived dimensions, N (2 nx + nu) + nx decision variables and N (2 nx + 2 nu) + nx + n_terminal constraint
+    // Both derived dimensions, N (3 nx + nu) + nx decision variables and N (4 nx + 2 nu) + nx + n_terminal constraint
     // rows at the worst-case configuration, stay representable in the horizon's own type up to this horizon.
     static std::int32_t horizon_bound(const mpc_config<Scalar, NX, NU, NY>& config)
     {
-        constexpr std::int32_t per_step = 2 * nx + 2 * nu;
+        constexpr std::int32_t per_step = 4 * nx + 2 * nu;
         const std::int32_t constant_dimensions = nx + static_cast<std::int32_t>(detail::terminal_constraint_rows<Scalar, NX>(config.terminal_constraint_set));
         return (std::numeric_limits<std::int32_t>::max() - constant_dimensions) / per_step;
     }

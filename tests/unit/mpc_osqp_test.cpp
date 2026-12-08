@@ -8,6 +8,8 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <span>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -100,6 +102,35 @@ trajectory_violation violation_of(const OsqpMpc& controller, const ctrlpp::discr
         v.equality_residual = std::max(v.equality_residual, (states[k + 1] - sys.A * states[k] - sys.B * inputs[k]).lpNorm<Eigen::Infinity>());
     }
     return v;
+}
+
+using ScalarMpc = ctrlpp::mpc<double, 1, 1, ctrlpp::osqp_solver>;
+using Scalar1 = Eigen::Matrix<double, 1, 1>;
+
+ctrlpp::discrete_state_space<double, 1, 1, 1> make_scalar_integrator()
+{
+    return {Scalar1::Ones(), Scalar1::Ones(), Scalar1::Ones(), Scalar1::Zero()};
+}
+
+// x+ = x + u with x <= 1 over one step: tracking 10 from 0, or regulating from 10, the hard bound's multiplier is 8,
+// so the soft optimum is x1 = 1 + max(0, (8 - w) / (2 + rho)).
+ctrlpp::expected<ScalarMpc, ScalarMpc::construction_error> make_scalar_bounded_mpc(double linear_penalty, double quadratic_penalty)
+{
+    ctrlpp::mpc_config<double, 1, 1> cfg{
+            .horizon = 1,
+            .Q = Scalar1::Ones(),
+            .R = Scalar1::Ones(),
+            .Qf = Scalar1::Ones(),
+            .x_max = Scalar1::Ones(),
+            .soft_penalty = quadratic_penalty,
+            .soft_linear_penalty = linear_penalty,
+    };
+    return ScalarMpc::create(make_scalar_integrator(), cfg, ctrlpp::osqp_solver{1e-10, 1e-10, 100000, false, true, true});
+}
+
+double scalar_bound_excess(double linear_penalty, double quadratic_penalty)
+{
+    return std::max(0.0, (8.0 - linear_penalty) / (2.0 + quadratic_penalty));
 }
 
 } // namespace
@@ -767,5 +798,72 @@ TEST_CASE("mpc on osqp_solver reports the terminal set rows' violation of its re
         auto const reported = controller->diagnostics().max_terminal_constraint_violation;
         CHECK(reported < 1e-8);
         CHECK_THAT(reported, WithinAbs(terminal_violation(*controller), 1e-12));
+    }
+}
+
+TEST_CASE("mpc on osqp_solver holds a soft state bound exactly once the linear weight exceeds its multiplier", "[mpc][osqp][exact-penalty]")
+{
+    constexpr double rho = 1e4;
+    const Scalar1 origin = Scalar1::Zero();
+    const Scalar1 reference = Scalar1::Constant(10.0);
+
+    SECTION("tracking a constant reference beyond the bound")
+    {
+        for(double w : {0.0, 4.0, 7.9, 8.1, 1e3})
+        {
+            CAPTURE(w);
+            auto controller = make_scalar_bounded_mpc(w, rho);
+            REQUIRE(controller.has_value());
+            auto out = controller->solve(origin, reference);
+            REQUIRE(out.has_value());
+            REQUIRE(out->status == ctrlpp::solve_result_status::converged);
+            CHECK_THAT(out->input(0), WithinAbs(1.0 + scalar_bound_excess(w, rho), 1e-8));
+        }
+    }
+
+    SECTION("a zero linear weight is the quadratic-only penalty")
+    {
+        auto controller = make_scalar_bounded_mpc(0.0, 1e2);
+        REQUIRE(controller.has_value());
+        auto out = controller->solve(origin, reference);
+        REQUIRE(out.has_value());
+        REQUIRE(out->status == ctrlpp::solve_result_status::converged);
+        CHECK_THAT(out->input(0), WithinAbs(1.0 + 8.0 / 102.0, 1e-8));
+    }
+
+    SECTION("regulating from beyond the bound")
+    {
+        for(double w : {0.0, 1e3})
+        {
+            CAPTURE(w);
+            auto controller = make_scalar_bounded_mpc(w, rho);
+            REQUIRE(controller.has_value());
+            auto out = controller->solve(reference);
+            REQUIRE(out.has_value());
+            REQUIRE(out->status == ctrlpp::solve_result_status::converged);
+            CHECK_THAT(out->input(0), WithinAbs(-9.0 + scalar_bound_excess(w, rho), 1e-8));
+        }
+    }
+
+    SECTION("tracking a reference trajectory beyond the bound")
+    {
+        auto controller = make_scalar_bounded_mpc(1e3, rho);
+        REQUIRE(controller.has_value());
+        const std::array<Scalar1, 2> trajectory{reference, reference};
+        auto out = controller->solve(origin, std::span<const Scalar1>{trajectory});
+        REQUIRE(out.has_value());
+        REQUIRE(out->status == ctrlpp::solve_result_status::converged);
+        CHECK_THAT(out->input(0), WithinAbs(1.0, 1e-8));
+    }
+
+    SECTION("the diagnostics report the slack below the multiplier")
+    {
+        auto controller = make_scalar_bounded_mpc(4.0, rho);
+        REQUIRE(controller.has_value());
+        auto out = controller->solve(origin, reference);
+        REQUIRE(out.has_value());
+        REQUIRE(out->status == ctrlpp::solve_result_status::converged);
+        CHECK_THAT(controller->diagnostics().total_slack, WithinAbs(4.0 / 10002.0, 1e-8));
+        CHECK(controller->diagnostics().max_terminal_constraint_violation == 0.0);
     }
 }

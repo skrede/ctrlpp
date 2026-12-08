@@ -229,7 +229,7 @@ auto posed_qp(const ctrlpp::discrete_state_space<double, NX, NU, NX>& sys, const
     const auto upper = ctrlpp::detail::build_cost_matrix<double, NX, NU>(cfg.horizon, q_state, cfg.R, riccati->P, false, cfg.soft_penalty);
     const Eigen::SparseMatrix<double> full = upper.selfadjointView<Eigen::Upper>();
     const auto A = ctrlpp::detail::build_constraint_matrix<double, NX, NU>(cfg.horizon, sys.A, sys.B, cfg.x_min, cfg.x_max, false, cfg.u_min, cfg.u_max, cfg.du_max);
-    auto [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(cfg.horizon, x0, cfg.x_min, cfg.x_max, cfg.u_min, cfg.u_max, cfg.du_max);
+    auto [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(cfg.horizon, x0, cfg.x_min, cfg.x_max, false, cfg.u_min, cfg.u_max, cfg.du_max);
     return {Eigen::MatrixXd(full), Eigen::VectorXd::Zero(full.cols()), Eigen::MatrixXd(A), std::move(l), std::move(u)};
 }
 
@@ -619,7 +619,7 @@ void require_terminal_rows_hold(const ctrlpp::terminal_set<double, NX>& set, con
     const auto cfg = terminal_config(set);
     const auto sys = make_double_integrator();
     const Eigen::MatrixXd A{ctrlpp::detail::build_constraint_matrix<double, NX, NU>(horizon, sys.A, sys.B, cfg.x_min, cfg.x_max, false, cfg.u_min, cfg.u_max, cfg.du_max, cfg.terminal_constraint_set)};
-    const auto [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(horizon, reproducer_state, cfg.x_min, cfg.x_max, cfg.u_min, cfg.u_max, cfg.du_max, cfg.terminal_constraint_set);
+    const auto [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(horizon, reproducer_state, cfg.x_min, cfg.x_max, false, cfg.u_min, cfg.u_max, cfg.du_max, cfg.terminal_constraint_set);
     const Eigen::Index rows = ctrlpp::detail::terminal_constraint_rows<double, NX>(cfg.terminal_constraint_set);
     const Eigen::VectorXd posed = A.bottomRows(rows).middleCols(horizon * static_cast<int>(NX), static_cast<int>(NX)) * x_N;
     const Eigen::VectorXd upper = u.tail(rows);

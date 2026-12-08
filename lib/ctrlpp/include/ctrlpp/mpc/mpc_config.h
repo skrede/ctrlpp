@@ -26,6 +26,8 @@ struct mpc_config
     std::optional<Vector<Scalar, NU>> du_max{};
     Scalar soft_penalty{Scalar{1e4}};
     std::optional<Vector<Scalar, NX>> soft_state_penalty{};
+    Scalar soft_linear_penalty{Scalar{1e3}};
+    std::optional<Vector<Scalar, NX>> soft_state_linear_penalty{};
     std::optional<terminal_set<Scalar, NX>> terminal_constraint_set{};
     bool hard_state_constraints{false};
 };
