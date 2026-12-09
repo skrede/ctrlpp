@@ -3,9 +3,12 @@
 #include "ctrlpp/mpc/osqp_solver.h"
 
 #include "ctrlpp/mpc/detail/osqp_refine.h"
+#include "ctrlpp/mpc/detail/osqp_interop.h"
 
 #include <Eigen/Dense>
 #include <Eigen/Sparse>
+
+#include <osqp.h>
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -120,10 +123,65 @@ ctrlpp::qp_problem<double> make_box_qp()
     return problem;
 }
 
-ctrlpp::expected<void, ctrlpp::osqp_setup_error> setup_with(double eps_abs, double refine_eps_rel)
+ctrlpp::expected<void, ctrlpp::osqp_setup_error> setup_with(double eps_abs, double refine_eps_rel, bool refine)
 {
-    ctrlpp::osqp_solver solver{ctrlpp::osqp_options{.eps_abs = eps_abs, .refine_eps_rel = refine_eps_rel}};
+    ctrlpp::osqp_solver solver{ctrlpp::osqp_options{.eps_abs = eps_abs, .refine = refine, .refine_eps_rel = refine_eps_rel}};
     return solver.setup(make_box_qp());
+}
+
+struct cold_solve
+{
+    ctrlpp::Vector<double, NU> input;
+    std::int32_t iterations;
+};
+
+cold_solve solve_cold(const Eigen::Vector4d& x, const ctrlpp::osqp_options& options)
+{
+    auto controller = refine_mpc::create(make_double_integrator(), make_soft_bounded_config(), ctrlpp::osqp_solver{options});
+    REQUIRE(controller.has_value());
+    auto u = controller->solve(x);
+    REQUIRE(u.has_value());
+    return {u->input, controller->diagnostics().iterations};
+}
+
+ctrlpp::detail::osqp_workspace setup_box_workspace(OSQPInt max_iter)
+{
+    const auto problem = make_box_qp();
+    ctrlpp::detail::osqp_sparse_matrix p_upper = problem.P.triangularView<Eigen::Upper>();
+    ctrlpp::detail::osqp_sparse_matrix a = problem.A;
+    auto p_csc = ctrlpp::detail::make_csc(p_upper);
+    auto a_csc = ctrlpp::detail::make_csc(a);
+    // The linear term moves the optimum onto a bound, so a solve limited to one iteration cannot converge.
+    Eigen::VectorXd q = Eigen::Vector2d(-2.0, 0.5);
+    Eigen::VectorXd l = problem.l;
+    Eigen::VectorXd u = problem.u;
+
+    const ctrlpp::detail::osqp_settings settings{OSQPSettings_new()};
+    REQUIRE(settings);
+    osqp_set_default_settings(settings.get());
+    settings->verbose = 0;
+    settings->eps_rel = 1e-3;
+    settings->warm_starting = 0;
+    settings->polishing = 1;
+    settings->max_iter = max_iter;
+
+    OSQPSolver* solver = nullptr;
+    const OSQPInt exit_flag = osqp_setup(&solver, &p_csc, q.data(), &a_csc, l.data(), u.data(), 2, 2, settings.get());
+    ctrlpp::detail::osqp_workspace workspace{solver};
+    REQUIRE(exit_flag == 0);
+    return workspace;
+}
+
+ctrlpp::qp_result<double> refine_checking_settings(OSQPSolver& solver)
+{
+    osqp_solve(&solver);
+    const auto first = ctrlpp::detail::read_osqp_result(solver, 2, 2);
+    const OSQPSettings before = *solver.settings;
+    auto merged = ctrlpp::detail::refine(solver, first, 1e-6, 2, 2);
+    CHECK(solver.settings->eps_rel == before.eps_rel);
+    CHECK(solver.settings->warm_starting == before.warm_starting);
+    CHECK(solver.settings->max_iter == before.max_iter);
+    return merged;
 }
 
 }
@@ -269,26 +327,101 @@ TEST_CASE("the refine's iterations are reported and never exceed twice the itera
     CHECK(changed_steps >= 1);
 }
 
+TEST_CASE("the refine does not re-solve when its tolerance does not tighten the caller's", "[mpc][osqp][refine][tighten]")
+{
+    const auto sys = make_double_integrator();
+    auto driver = refine_mpc::create(sys, make_soft_bounded_config(), make_unrefined_solver());
+    REQUIRE(driver.has_value());
+
+    Eigen::Vector4d x(1.0, 0.0, -0.5, 0.0);
+    std::int32_t refined_steps = 0;
+    for(std::int32_t step = 0; step < 50; ++step)
+    {
+        const cold_solve unrefined = solve_cold(x, {.refine = false});
+        const cold_solve equal = solve_cold(x, {.refine_eps_rel = 1e-3});
+        const cold_solve looser = solve_cold(x, {.refine_eps_rel = 1e-2});
+        const cold_solve tighter = solve_cold(x, {});
+        CAPTURE(step, unrefined.iterations, equal.iterations, looser.iterations, tighter.iterations);
+        CHECK(equal.input == unrefined.input);
+        CHECK(equal.iterations == unrefined.iterations);
+        CHECK(looser.input == unrefined.input);
+        CHECK(looser.iterations == unrefined.iterations);
+        if(tighter.iterations > unrefined.iterations)
+            ++refined_steps;
+
+        auto u = driver->solve(x);
+        REQUIRE(u.has_value());
+        x = sys.A * x + sys.B * u->input;
+    }
+    CHECK(refined_steps >= 1);
+}
+
+TEST_CASE("the refine's iterations at the default scaling are reported and never exceed twice the budget", "[mpc][osqp][refine][cost]")
+{
+    const auto sys = make_double_integrator();
+    auto driver = refine_mpc::create(sys, make_soft_bounded_config(), ctrlpp::osqp_solver{});
+    REQUIRE(driver.has_value());
+
+    Eigen::Vector4d x(1.0, 0.0, -0.5, 0.0);
+    std::int32_t refined_steps = 0;
+    for(std::int32_t step = 0; step < 50; ++step)
+    {
+        const cold_solve refined = solve_cold(x, {});
+        const cold_solve unrefined = solve_cold(x, {.refine = false});
+        CAPTURE(step, refined.iterations, unrefined.iterations);
+        CHECK(refined.iterations >= unrefined.iterations);
+        CHECK(refined.iterations <= 2 * default_max_iter);
+        if(refined.iterations == unrefined.iterations)
+            CHECK(refined.input == unrefined.input);
+        else
+            ++refined_steps;
+
+        auto u = driver->solve(x);
+        REQUIRE(u.has_value());
+        CHECK(driver->diagnostics().iterations <= 2 * default_max_iter);
+        x = sys.A * x + sys.B * u->input;
+    }
+    CHECK(refined_steps >= 1);
+}
+
+TEST_CASE("the refine restores the solver's settings whether it keeps or discards the re-solve", "[mpc][osqp][refine][restore]")
+{
+    SECTION("kept")
+    {
+        const auto workspace = setup_box_workspace(default_max_iter);
+        CHECK(refine_checking_settings(*workspace).status == ctrlpp::solve_status::optimal);
+    }
+
+    SECTION("discarded")
+    {
+        const auto workspace = setup_box_workspace(1);
+        CHECK(refine_checking_settings(*workspace).status == ctrlpp::solve_status::solved_inaccurate);
+    }
+}
+
 TEST_CASE("setup refuses a refine tolerance OSQP could not use", "[mpc][osqp][refine][settings]")
 {
+    const bool refine = GENERATE(true, false);
+    CAPTURE(refine);
+
     SECTION("a negative or non-finite tolerance is refused")
     {
         const double unusable = GENERATE(-1.0, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity());
         CAPTURE(unusable);
-        const auto refused = setup_with(1e-3, unusable);
+        const auto refused = setup_with(1e-3, unusable, refine);
         REQUIRE_FALSE(refused.has_value());
         CHECK(refused.error() == ctrlpp::osqp_setup_error::setup_failed);
     }
 
     SECTION("a zero tolerance is refused when the absolute tolerance is zero too")
     {
-        const auto refused = setup_with(0.0, 0.0);
+        const auto refused = setup_with(0.0, 0.0, refine);
         REQUIRE_FALSE(refused.has_value());
         CHECK(refused.error() == ctrlpp::osqp_setup_error::setup_failed);
     }
 
     SECTION("a zero tolerance is accepted beside a positive absolute tolerance")
     {
-        CHECK(setup_with(1e-3, 0.0).has_value());
+        CHECK(setup_with(1e-3, 0.0, refine).has_value());
     }
 }

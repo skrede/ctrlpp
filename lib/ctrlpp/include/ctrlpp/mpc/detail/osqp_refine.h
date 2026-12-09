@@ -35,7 +35,6 @@ inline qp_result<double> refine(OSQPSolver& solver, qp_result<double> first, dou
 {
     const OSQPSettings original = *solver.settings;
     OSQPSettings tightened = original;
-    // A caller tolerance already tighter than the refine's is kept.
     tightened.eps_rel = std::min(original.eps_rel, refine_eps_rel);
     if(osqp_update_settings(&solver, &tightened) != 0)
         return merge_refined(std::move(first), qp_result<double>{}, false);

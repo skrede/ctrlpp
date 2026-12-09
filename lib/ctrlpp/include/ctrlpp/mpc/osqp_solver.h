@@ -85,7 +85,7 @@ public:
 
         osqp_solve(m_solver.get());
         qp_result<double> first = detail::read_osqp_result(*m_solver, m_n_vars, m_n_constraints);
-        if(!m_options.refine || !detail::polish_failed(*m_solver))
+        if(!m_options.refine || m_options.refine_eps_rel >= m_options.eps_rel || !detail::polish_failed(*m_solver))
             return first;
         return detail::refine(*m_solver, std::move(first), m_options.refine_eps_rel, m_n_vars, m_n_constraints);
     }
