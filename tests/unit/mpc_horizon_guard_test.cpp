@@ -43,6 +43,7 @@
 #include "scripted_nlp_solver.h"
 
 #include <Eigen/Dense>
+#include <Eigen/SparseCore>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -103,9 +104,36 @@ auto nonlinear_config(int horizon) -> ctrlpp::nmpc_config<double, NX, NU>
 
 // The bounds below restate the derivations documented on the two factories, so a
 // change to either derivation without a matching change here is caught rather
-// than absorbed. Both are exact representability conditions on int, computed
-// from the per-step dimension contribution; neither is a chosen ceiling.
-constexpr int linear_horizon_bound = (std::numeric_limits<int>::max() - static_cast<int>(NX)) / (4 * static_cast<int>(NX) + 2 * static_cast<int>(NU));
+// than absorbed. Each is an exact representability condition, computed from the
+// per-step and constant counts; none is a chosen ceiling. The linear factory takes
+// the smallest of its constraint rows in std::int32_t and the worst-case nonzeros
+// of its constraint and cost matrices in Eigen's sparse StorageIndex.
+struct linear_bounds
+{
+    std::int64_t rows;
+    std::int64_t constraint_nonzeros;
+    std::int64_t cost_nonzeros;
+};
+
+template <std::size_t Nx, std::size_t Nu>
+constexpr linear_bounds linear_horizon_bounds()
+{
+    constexpr std::int64_t nx = static_cast<std::int64_t>(Nx);
+    constexpr std::int64_t nu = static_cast<std::int64_t>(Nu);
+    constexpr std::int64_t row_max = std::numeric_limits<std::int32_t>::max();
+    constexpr std::int64_t nonzero_max = std::numeric_limits<Eigen::SparseMatrix<double, Eigen::ColMajor>::StorageIndex>::max();
+    return {(row_max - nx) / (4 * nx + 2 * nu), (nonzero_max - nx) / (nx * nx + nx * nu + 6 * nx + 3 * nu),
+            (nonzero_max - nx * (nx + 1) / 2) / (nx * (nx + 1) / 2 + nu * (nu + 1) / 2 + 2 * nx)};
+}
+
+template <std::size_t Nx, std::size_t Nu>
+constexpr std::int32_t smallest_linear_bound()
+{
+    constexpr linear_bounds bounds = linear_horizon_bounds<Nx, Nu>();
+    return static_cast<std::int32_t>(std::min({bounds.rows, bounds.constraint_nonzeros, bounds.cost_nonzeros}));
+}
+
+constexpr std::int32_t linear_horizon_bound = smallest_linear_bound<NX, NU>();
 constexpr int nonlinear_horizon_bound = (std::numeric_limits<int>::max() - static_cast<int>(NX)) / (static_cast<int>(NX) + 2 * static_cast<int>(NU));
 
 // The horizon the result-shape cases pose the problem at. It is a perfectly
@@ -634,18 +662,58 @@ TEST_CASE("Linear MPC accepts a horizon of one and solves", "[mpc][horizon][hard
     REQUIRE(traj->second.size() == 1);
 }
 
-TEST_CASE("Linear MPC rejects a horizon whose derived dimensions would overflow", "[mpc][horizon][hardening]")
+namespace
 {
-    // The first horizon past the representability bound, and the largest value
-    // the field can hold, are both rejected as overflow rather than as a
-    // non-positive horizon. Constructing AT the bound is not attempted: it is a
-    // valid horizon, so it would genuinely try to reserve a decision vector of
-    // roughly two billion entries.
-    auto just_past = linear_controller::create(make_system(), linear_config(linear_horizon_bound + 1), ctrlpp_test::stub_qp_solver<double>{});
-    require_construction_error(just_past, ctrlpp::controller_construction_error::horizon_overflow);
 
-    auto largest = linear_controller::create(make_system(), linear_config(std::numeric_limits<int>::max()), ctrlpp_test::stub_qp_solver<double>{});
-    require_construction_error(largest, ctrlpp::controller_construction_error::horizon_overflow);
+template <std::size_t Nx, std::size_t Nu>
+auto nan_plant() -> ctrlpp::discrete_state_space<double, Nx, Nu, Nx>
+{
+    ctrlpp::discrete_state_space<double, Nx, Nu, Nx> sys;
+    sys.A.setIdentity();
+    sys.A(0, 0) = std::numeric_limits<double>::quiet_NaN();
+    sys.B.setZero();
+    sys.C.setIdentity();
+    sys.D.setZero();
+    return sys;
+}
+
+// The plant's NaN is refused after the horizon check and before anything horizon-sized is allocated, so
+// non_finite_system at the bound shows the horizon admitted without constructing a controller of that size.
+template <std::size_t Nx, std::size_t Nu>
+void require_horizon_boundary(std::int32_t bound)
+{
+    using controller = ctrlpp::mpc<double, Nx, Nu, ctrlpp_test::stub_qp_solver<double>>;
+    const auto create_at = [](std::int32_t horizon)
+    {
+        ctrlpp::mpc_config<double, Nx, Nu> config;
+        config.horizon = horizon;
+        return controller::create(nan_plant<Nx, Nu>(), config, ctrlpp_test::stub_qp_solver<double>{});
+    };
+    require_construction_error(create_at(bound), ctrlpp::controller_construction_error::non_finite_system);
+    require_construction_error(create_at(bound + 1), ctrlpp::controller_construction_error::horizon_overflow);
+    require_construction_error(create_at(std::numeric_limits<std::int32_t>::max()), ctrlpp::controller_construction_error::horizon_overflow);
+}
+
+}
+
+TEST_CASE("Linear MPC refuses the first horizon past the constraint matrix's nonzero cap", "[mpc][horizon][hardening]")
+{
+    constexpr linear_bounds bounds = linear_horizon_bounds<NX, NU>();
+    STATIC_REQUIRE(bounds.constraint_nonzeros < bounds.cost_nonzeros);
+    STATIC_REQUIRE(bounds.constraint_nonzeros < bounds.rows);
+    STATIC_REQUIRE(linear_horizon_bound == bounds.constraint_nonzeros);
+
+    require_horizon_boundary<NX, NU>(linear_horizon_bound);
+}
+
+TEST_CASE("Linear MPC refuses the first horizon past the cost matrix's nonzero cap", "[mpc][horizon][hardening]")
+{
+    constexpr std::size_t wide_nu = 10;
+    constexpr linear_bounds bounds = linear_horizon_bounds<1, wide_nu>();
+    STATIC_REQUIRE(bounds.cost_nonzeros < bounds.constraint_nonzeros);
+    STATIC_REQUIRE(bounds.cost_nonzeros < bounds.rows);
+
+    require_horizon_boundary<1, wide_nu>(smallest_linear_bound<1, wide_nu>());
 }
 
 TEST_CASE("Linear MPC reports a solver setup failure at construction with the backend's cause", "[mpc][setup][hardening]")

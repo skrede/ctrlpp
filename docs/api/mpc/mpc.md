@@ -114,7 +114,7 @@ The configuration is validated once here, before any dimension product is formed
 | Condition | Alternative | Refusal |
 |-----------|-------------|---------|
 | `config.horizon <= 0` | `controller_construction_error` | `non_positive_horizon` |
-| `config.horizon` above the representable bound of the derived dimensions | `controller_construction_error` | `horizon_overflow` |
+| `config.horizon` above the bound at which the derived dimensions, or the QP matrices' nonzero counts, stop being representable | `controller_construction_error` | `horizon_overflow` |
 | `u_min` or `u_max` holds a NaN, `u_min` holds `+inf`, `u_max` holds `-inf`, or `u_min > u_max` in some entry | `controller_construction_error` | `invalid_input_bounds` |
 | the same on `x_min` and `x_max` | `controller_construction_error` | `invalid_state_bounds` |
 | `du_max` holds a NaN or a negative entry | `controller_construction_error` | `invalid_rate_bound` |
@@ -147,7 +147,13 @@ With `Qf` unset, no other terminal cost is ever posed in place of the Riccati so
 
 The state bounds are soft when `x_min` or `x_max` is set and `hard_state_constraints` is false; only then are the penalties inspected. `soft_penalty` and `soft_linear_penalty` are checked even while a per-state `soft_state_penalty` or `soft_state_linear_penalty` replaces them, because they are configuration fields with valid defaults and an invalid value there is a mistake either way. A linear weight of zero, or `-0.0`, is admitted, since it selects the quadratic-only penalty; a quadratic weight must be positive.
 
-`horizon` stays a signed `std::int32_t` deliberately: a mistaken negative value remains representable as negative and is therefore rejectable, whereas an unsigned field would turn the same mistake into an enormous allocation. The overflow bound is a representability condition on `std::int32_t`, not a chosen ceiling. At the worst-case configuration the horizon `N` scales the decision vector as `N*(3*NX + NU) + NX` and the constraint rows as `N*(4*NX + 2*NU) + NX + n_terminal`, so both stay representable exactly when `horizon <= (INT32_MAX - (NX + n_terminal)) / (4*NX + 2*NU)`.
+`horizon` stays a signed `std::int32_t` deliberately: a mistaken negative value remains representable as negative and is therefore rejectable, whereas an unsigned field would turn the same mistake into an enormous allocation. The overflow bound is a representability condition, not a chosen ceiling. Counted at the worst-case configuration, with every bound present and the state bounds soft, three counts grow with the horizon `N`:
+
+- the constraint rows, `N*(4*NX + 2*NU) + NX + n_terminal`, held in `std::int32_t`; the decision variables, `N*(3*NX + NU) + NX`, are fewer and fit whenever the rows do;
+- the constraint matrix's nonzeros, `N*(NX*NX + NX*NU + 6*NX + 3*NU) + NX + n_terminal*NX`, held in Eigen's sparse `StorageIndex`, an `int`;
+- the cost matrix's nonzeros in its upper triangle, `N*(NX*(NX + 1)/2 + NU*(NU + 1)/2 + 2*NX) + NX*(NX + 1)/2`, held in the same `StorageIndex`.
+
+Each count stays representable exactly when `horizon <= (INT32_MAX - constant) / per_step`, and `horizon` must not exceed the smallest of the three. A row holds at least one nonzero, so a nonzero count always binds first: for `NX = 2`, `NU = 1` the constraint matrix's binds at 102261125, and for `NX = 1`, `NU = 10` the cost matrix's binds at 37025580. A horizon the bound admits can still exhaust memory; see [the limitation](#a-horizon-the-bound-admits-can-still-exhaust-memory).
 
 Two alternatives are deliberately not implemented. Validating at the first solve would surface a configuration error at the first control step, the worst possible moment. Clamping the horizon to one would turn a caller mistake into a silently different controller.
 
@@ -472,6 +478,10 @@ The tracking overloads penalize the input about `u = 0` and compute no `(x_ss, u
 ### The exact penalty holds only above the multipliers
 
 The default softening returns the hard solution only where each linear weight exceeds the hard problem's multipliers at that state and reference, and only to the backend's tolerance; the controller does not check the condition. A zero linear weight restores the quadratic-only penalty, which violates an active bound by about the multiplier over the quadratic weight. Only `hard_state_constraints = true` poses the bounds as hard constraints, which then hold to the solver's tolerance; see [Soft state constraints](#soft-state-constraints).
+
+### A horizon the bound admits can still exhaust memory
+
+The horizon bound makes every count representable, not affordable. At a horizon near the bound where the constraint matrix's count binds, that matrix holds about 2^31 nonzeros. For `double`, `create` stages them as 16-byte triplets (32 GiB), and Eigen assembles the matrix through a transposed temporary, storing each nonzero twice more as an 8-byte value and a 4-byte index (24 GiB each), so this step alone asks for about 80 GiB. Allocation failure is not reported through `expected<>`. With exceptions enabled, the `std::bad_alloc` thrown by Eigen or the standard library propagates out of `create`; with exceptions disabled, the failed allocation ends the process, since Eigen then calls `::operator new` with the largest size to reach the runtime's own failure path. Size the horizon to the memory the target has.
 
 ### Each terminal-set function computes a different set
 

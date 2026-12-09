@@ -5,10 +5,14 @@
 
 #include "ctrlpp/types.h"
 
+#include <Eigen/SparseCore>
+
+#include <limits>
 #include <cstddef>
 #include <cstdint>
 #include <variant>
 #include <optional>
+#include <algorithm>
 #include <type_traits>
 
 namespace ctrlpp::detail
@@ -89,6 +93,26 @@ inline qp_decision_layout decision_layout(std::int32_t N, bool has_soft_constrai
     return {n_x_total, n_u_total, n_slack, n_x_total + n_u_total + n_slack};
 }
 
+inline std::int32_t representable_horizon(std::int64_t limit, std::int64_t constant, std::int64_t per_step)
+{
+    return static_cast<std::int32_t>(std::clamp<std::int64_t>((limit - constant) / per_step, 0, std::numeric_limits<std::int32_t>::max()));
+}
+
+template <std::size_t NX, std::size_t NU>
+inline std::int32_t horizon_bound(Eigen::Index terminal_rows)
+{
+    constexpr std::int64_t nx = static_cast<std::int64_t>(NX);
+    constexpr std::int64_t nu = static_cast<std::int64_t>(NU);
+    constexpr std::int64_t row_limit = std::numeric_limits<std::int32_t>::max();
+    constexpr std::int64_t nonzero_limit = std::numeric_limits<Eigen::SparseMatrix<double, Eigen::ColMajor>::StorageIndex>::max();
+    const std::int64_t n_terminal = static_cast<std::int64_t>(terminal_rows);
+
+    const std::int32_t rows = representable_horizon(row_limit, nx + n_terminal, 4 * nx + 2 * nu);
+    const std::int32_t constraint_nonzeros = representable_horizon(nonzero_limit, nx + n_terminal * nx, nx * nx + nx * nu + 6 * nx + 3 * nu);
+    const std::int32_t cost_nonzeros = representable_horizon(nonzero_limit, nx * (nx + 1) / 2, nx * (nx + 1) / 2 + nu * (nu + 1) / 2 + 2 * nx);
+    return std::min({rows, constraint_nonzeros, cost_nonzeros});
+}
+
 template <std::size_t NX, std::size_t NU>
 inline std::size_t constraint_triplet_reserve(std::int32_t N, const qp_constraint_layout& layout, const qp_decision_layout& decision)
 {
@@ -96,7 +120,7 @@ inline std::size_t constraint_triplet_reserve(std::int32_t N, const qp_constrain
     constexpr Eigen::Index nu = static_cast<Eigen::Index>(NU);
     const Eigen::Index n = static_cast<Eigen::Index>(N);
     return static_cast<std::size_t>((n + 1) * nx + n * nx * nx + n * nx * nu + (layout.input_row - layout.state_row) + 2 * decision.n_slack + (layout.rate_row - layout.input_row) +
-            2 * (layout.terminal_row - layout.rate_row));
+            2 * (layout.terminal_row - layout.rate_row) + (layout.slack_row - layout.terminal_row) * nx);
 }
 
 template <std::size_t NX, std::size_t NU>

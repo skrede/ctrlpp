@@ -14,13 +14,13 @@
 #include "ctrlpp/mpc/config_validation.h"
 
 #include "ctrlpp/mpc/detail/mpc_solve.h"
+#include "ctrlpp/mpc/detail/qp_layout.h"
 
 #include "ctrlpp/model/state_space.h"
 
 #include <Eigen/Dense>
 
 #include <span>
-#include <limits>
 #include <vector>
 #include <cstddef>
 #include <cstdint>
@@ -157,13 +157,11 @@ private:
         return result;
     }
 
-    // Both derived dimensions, N (3 nx + nu) + nx decision variables and N (4 nx + 2 nu) + nx + n_terminal constraint
-    // rows at the worst-case configuration, stay representable in the horizon's own type up to this horizon.
+    // At the worst-case configuration the constraint rows stay representable in the horizon's own type, and the
+    // constraint and cost matrices' nonzeros in Eigen's sparse StorageIndex, up to this horizon.
     static std::int32_t horizon_bound(const mpc_config<Scalar, NX, NU, NY>& config)
     {
-        constexpr std::int32_t per_step = 4 * nx + 2 * nu;
-        const std::int32_t constant_dimensions = nx + static_cast<std::int32_t>(detail::terminal_constraint_rows<Scalar, NX>(config.terminal_constraint_set));
-        return (std::numeric_limits<std::int32_t>::max() - constant_dimensions) / per_step;
+        return detail::horizon_bound<NX, NU>(detail::terminal_constraint_rows<Scalar, NX>(config.terminal_constraint_set));
     }
 };
 
