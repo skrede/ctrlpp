@@ -15,35 +15,35 @@ TEST_CASE("mpc and mhe on argmin_qp_solver gate", "[mpc][mhe][argmin][qp]")
 
 #if defined(CTRLPP_HAS_ARGMIN_QP)
 
-#include "hardening_helpers.h"
+    #include "hardening_helpers.h"
 
-#include "ctrlpp/mhe.h"
-#include "ctrlpp/mpc.h"
+    #include "ctrlpp/mhe.h"
+    #include "ctrlpp/mpc.h"
 
-#include "ctrlpp/control/dare.h"
+    #include "ctrlpp/control/dare.h"
 
-#include "ctrlpp/estimation/kalman.h"
+    #include "ctrlpp/estimation/kalman.h"
 
-#include "ctrlpp/mpc/qp_formulation.h"
+    #include "ctrlpp/mpc/qp_formulation.h"
 
-#if defined(CTRLPP_HAS_OSQP)
-#include "ctrlpp/mpc/osqp_solver.h"
-#endif
+    #if defined(CTRLPP_HAS_OSQP)
+        #include "ctrlpp/mpc/osqp_solver.h"
+    #endif
 
-#include <Eigen/Dense>
-#include <Eigen/Sparse>
+    #include <Eigen/Dense>
+    #include <Eigen/Sparse>
 
-#include <cmath>
-#include <limits>
-#include <random>
-#include <vector>
-#include <cstddef>
-#include <cstdint>
-#include <utility>
-#include <variant>
-#include <optional>
-#include <algorithm>
-#include <type_traits>
+    #include <cmath>
+    #include <limits>
+    #include <random>
+    #include <vector>
+    #include <cstddef>
+    #include <cstdint>
+    #include <utility>
+    #include <variant>
+    #include <optional>
+    #include <algorithm>
+    #include <type_traits>
 
 static_assert(std::is_move_constructible_v<ctrlpp::argmin_qp_solver>, "mpc and mhe hold their solver by value");
 
@@ -94,15 +94,9 @@ struct linear_dynamics
 
 struct position_measurement
 {
-    auto operator()(const ctrlpp::Vector<double, NX>& x) const -> ctrlpp::Vector<double, NY>
-    {
-        return (ctrlpp::Vector<double, NY>() << x(0)).finished();
-    }
+    auto operator()(const ctrlpp::Vector<double, NX>& x) const -> ctrlpp::Vector<double, NY> { return (ctrlpp::Vector<double, NY>() << x(0)).finished(); }
 
-    auto jacobian(const ctrlpp::Vector<double, NX>& /*x*/) const -> ctrlpp::Matrix<double, NY, NX>
-    {
-        return (ctrlpp::Matrix<double, NY, NX>() << 1.0, 0.0).finished();
-    }
+    auto jacobian(const ctrlpp::Vector<double, NX>& /*x*/) const -> ctrlpp::Matrix<double, NY, NX> { return (ctrlpp::Matrix<double, NY, NX>() << 1.0, 0.0).finished(); }
 };
 
 using argmin_mpc = ctrlpp::mpc<double, NX, NU, ctrlpp::argmin_qp_solver>;
@@ -111,17 +105,17 @@ using argmin_mhe = ctrlpp::mhe<double, NX, NU, NY, N, ctrlpp::argmin_qp_solver, 
 }
 
 static_assert(!std::is_copy_constructible_v<argmin_mpc>, "a controller copy would never re-run its solver's setup");
-#if defined(CTRLPP_HAS_OSQP)
+    #if defined(CTRLPP_HAS_OSQP)
 static_assert(!std::is_copy_constructible_v<ctrlpp::mpc<double, NX, NU, ctrlpp::osqp_solver>>, "a controller copy would never re-run its solver's setup");
-#endif
+    #endif
 
 TEST_CASE("mpc on argmin_qp_solver regulates the double integrator", "[mpc][argmin][qp]")
 {
     const auto sys = make_double_integrator();
     const ctrlpp::mpc_config<double, NX, NU> cfg{
-        .horizon = 10,
-        .Q = Eigen::Matrix2d::Identity(),
-        .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
+            .horizon = 10,
+            .Q = Eigen::Matrix2d::Identity(),
+            .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
     };
 
     auto controller = ctrlpp::test::constructed(argmin_mpc::create(sys, cfg, ctrlpp::argmin_qp_solver{ctrlpp::qp_preset::speed}));
@@ -207,9 +201,9 @@ struct controller_answer
 auto dense_weight_config(std::optional<double> input_bound) -> ctrlpp::mpc_config<double, NX, NU>
 {
     ctrlpp::mpc_config<double, NX, NU> cfg{
-        .horizon = horizon,
-        .Q = (Eigen::Matrix2d() << 2.0, 0.5, 0.5, 1.0).finished(),
-        .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
+            .horizon = horizon,
+            .Q = (Eigen::Matrix2d() << 2.0, 0.5, 0.5, 1.0).finished(),
+            .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
     };
     if(input_bound)
     {
@@ -341,10 +335,8 @@ auto induced_inf_norm(const Eigen::MatrixXd& M) -> double
 // gives the bound below. The backends' own floating-point residual evaluation, O(u) relative, is not modeled.
 auto stopping_rule_bound(const dense_qp& qp, const kkt_reference& ref, double eps) -> double
 {
-    const double scale = std::max({(qp.A * ref.primal).lpNorm<Eigen::Infinity>(),
-                                   (qp.P * ref.primal).lpNorm<Eigen::Infinity>(),
-                                   (qp.A.transpose() * ref.dual).lpNorm<Eigen::Infinity>(),
-                                   qp.q.lpNorm<Eigen::Infinity>()});
+    const double scale = std::max({(qp.A * ref.primal).lpNorm<Eigen::Infinity>(), (qp.P * ref.primal).lpNorm<Eigen::Infinity>(), (qp.A.transpose() * ref.dual).lpNorm<Eigen::Infinity>(),
+            qp.q.lpNorm<Eigen::Infinity>()});
     const double coupling = std::max({induced_inf_norm(qp.P), induced_inf_norm(qp.A), induced_inf_norm(qp.A.transpose())});
     const double root_m = std::sqrt(static_cast<double>(ref.kkt_rows));
     const double denominator = (1.0 - eps) * ref.sigma_min - root_m * eps * coupling;
@@ -353,7 +345,8 @@ auto stopping_rule_bound(const dense_qp& qp, const kkt_reference& ref, double ep
 }
 
 template <typename Solver>
-auto controller_answer_on(const ctrlpp::discrete_state_space<double, NX, NU, NX>& sys, const ctrlpp::mpc_config<double, NX, NU>& cfg, Solver solver, const Eigen::Vector2d& x0) -> controller_answer
+auto controller_answer_on(
+        const ctrlpp::discrete_state_space<double, NX, NU, NX>& sys, const ctrlpp::mpc_config<double, NX, NU>& cfg, Solver solver, const Eigen::Vector2d& x0) -> controller_answer
 {
     auto controller = ctrlpp::test::constructed(ctrlpp::mpc<double, NX, NU, Solver>::create(sys, cfg, std::move(solver)));
     const auto out = controller.solve(x0);
@@ -395,12 +388,12 @@ void check_backends_agree(const ctrlpp::mpc_config<double, NX, NU>& cfg, const k
     // Polishing is off so each returned primal is the operator-splitting iterate the stopping rule certifies.
     const auto argmin = controller_answer_on(sys, cfg, ctrlpp::argmin_qp_solver{eps_mpc, eps_mpc, tight_budget, false, true, false}, x0);
     check_against_reference(argmin, ref, bound);
-#if defined(CTRLPP_HAS_OSQP)
+    #if defined(CTRLPP_HAS_OSQP)
     const auto osqp = controller_answer_on(sys, cfg, ctrlpp::osqp_solver{eps_mpc, eps_mpc, tight_budget, false, true, false}, x0);
     check_against_reference(osqp, ref, bound);
     INFO("argmin to osqp primal distance " << (argmin.primal - osqp.primal).norm());
     CHECK((argmin.primal - osqp.primal).norm() <= 2.0 * bound);
-#endif
+    #endif
 }
 
 }
@@ -538,12 +531,12 @@ TEST_CASE("mhe on argmin_qp_solver agrees with the Kalman filter at the window e
     const auto argmin = window_estimate<tight_qp_solver<ctrlpp::argmin_qp_solver, ctrlpp::argmin_qp_setup_error>>(z);
     INFO("argmin error " << (argmin - reference).cwiseAbs().maxCoeff() << ", bound " << tol);
     CHECK((argmin - reference).cwiseAbs().maxCoeff() <= tol);
-#if defined(CTRLPP_HAS_OSQP)
+    #if defined(CTRLPP_HAS_OSQP)
     const auto osqp = window_estimate<tight_qp_solver<ctrlpp::osqp_solver, ctrlpp::osqp_setup_error>>(z);
     INFO("osqp error " << (osqp - reference).cwiseAbs().maxCoeff() << ", argmin to osqp " << (argmin - osqp).cwiseAbs().maxCoeff());
     CHECK((osqp - reference).cwiseAbs().maxCoeff() <= tol);
     CHECK((argmin - osqp).cwiseAbs().maxCoeff() <= 2.0 * tol);
-#endif
+    #endif
 }
 
 namespace
@@ -619,8 +612,10 @@ void require_terminal_rows_hold(const ctrlpp::terminal_set<double, NX>& set, con
 {
     const auto cfg = terminal_config(set);
     const auto sys = make_double_integrator();
-    const Eigen::MatrixXd A{ctrlpp::detail::build_constraint_matrix<double, NX, NU>(horizon, sys.A, sys.B, cfg.x_min, cfg.x_max, false, cfg.u_min, cfg.u_max, cfg.du_max, cfg.terminal_constraint_set)};
-    const auto [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(horizon, reproducer_state, cfg.x_min, cfg.x_max, false, cfg.u_min, cfg.u_max, cfg.du_max, cfg.terminal_constraint_set);
+    const Eigen::MatrixXd A{
+            ctrlpp::detail::build_constraint_matrix<double, NX, NU>(horizon, sys.A, sys.B, cfg.x_min, cfg.x_max, false, cfg.u_min, cfg.u_max, cfg.du_max, cfg.terminal_constraint_set)};
+    const auto [l, u] =
+            ctrlpp::detail::build_bounds_vectors<double, NX, NU>(horizon, reproducer_state, cfg.x_min, cfg.x_max, false, cfg.u_min, cfg.u_max, cfg.du_max, cfg.terminal_constraint_set);
     const Eigen::Index rows = ctrlpp::detail::terminal_constraint_rows<double, NX>(cfg.terminal_constraint_set);
     const Eigen::VectorXd posed = A.bottomRows(rows).middleCols(horizon * static_cast<int>(NX), static_cast<int>(NX)) * x_N;
     const Eigen::VectorXd upper = u.tail(rows);
@@ -651,10 +646,10 @@ TEST_CASE("mpc refuses at construction a problem its QP backend refuses at setup
     const auto empty_row = reproducer_box(0, -infinity);
     require_refusal(create_on(std::nullopt, ctrlpp::argmin_qp_solver{eps_terminal, eps_terminal, 0}), ctrlpp::argmin_qp_setup_error::invalid_options);
     require_refusal(create_on(empty_row, ctrlpp::argmin_qp_solver{}), ctrlpp::argmin_qp_setup_error::pose_failed);
-#if defined(CTRLPP_HAS_OSQP)
+    #if defined(CTRLPP_HAS_OSQP)
     require_refusal(create_on(std::nullopt, ctrlpp::osqp_solver{eps_terminal, eps_terminal, 0}), ctrlpp::osqp_setup_error::setup_failed);
     require_refusal(create_on(empty_row, ctrlpp::osqp_solver{}), ctrlpp::osqp_setup_error::setup_failed);
-#endif
+    #endif
 
     auto controller = ctrlpp::test::constructed(terminal_mpc<ctrlpp::argmin_qp_solver>::create(make_double_integrator(), terminal_config(finite_box())));
     CHECK(controller.solve(reproducer_state).has_value());
@@ -667,28 +662,28 @@ TEST_CASE("mpc refuses the non-finite terminal set that used to fail every solve
     require_refusal(create_on(nan_level_box(), ctrlpp::argmin_qp_solver{}), non_finite);
     require_refusal(create_on(nan_level, ctrlpp::argmin_qp_solver{}), non_finite);
     require_terminal_solve(finite_box(), ctrlpp::argmin_qp_solver{eps_terminal, eps_terminal});
-#if defined(CTRLPP_HAS_OSQP)
+    #if defined(CTRLPP_HAS_OSQP)
     require_refusal(create_on(nan_level_box(), ctrlpp::osqp_solver{}), non_finite);
     require_refusal(create_on(nan_level, ctrlpp::osqp_solver{}), non_finite);
     require_terminal_solve(finite_box(), ctrlpp::osqp_solver{eps_terminal, eps_terminal});
-#endif
+    #endif
 }
 
 TEST_CASE("mpc solves the semidefinite, zero-level and vacuous-row terminal sets it admits", "[mpc][qp][terminal_set]")
 {
     const std::vector<std::pair<const char*, ctrlpp::terminal_set<double, NX>>> sets{
-        {"P = diag(1, 0), alpha = 1", ellipsoid(Eigen::Vector2d{1.0, 0.0}, 1.0)},
-        {"P = I, alpha = 0", ellipsoid(Eigen::Vector2d::Ones(), 0.0)},
-        {"P = diag(1, 0), alpha = 0", ellipsoid(Eigen::Vector2d{1.0, 0.0}, 0.0)},
-        {"box with h(0) = +inf", reproducer_box(0, infinity)},
+            {"P = diag(1, 0), alpha = 1", ellipsoid(Eigen::Vector2d{1.0, 0.0}, 1.0)},
+            {"P = I, alpha = 0", ellipsoid(Eigen::Vector2d::Ones(), 0.0)},
+            {"P = diag(1, 0), alpha = 0", ellipsoid(Eigen::Vector2d{1.0, 0.0}, 0.0)},
+            {"box with h(0) = +inf", reproducer_box(0, infinity)},
     };
     for(const auto& [name, set] : sets)
     {
         INFO(name);
         require_terminal_solve(set, ctrlpp::argmin_qp_solver{eps_terminal, eps_terminal});
-#if defined(CTRLPP_HAS_OSQP)
+    #if defined(CTRLPP_HAS_OSQP)
         require_terminal_solve(set, ctrlpp::osqp_solver{eps_terminal, eps_terminal});
-#endif
+    #endif
     }
 }
 
@@ -735,6 +730,71 @@ TEST_CASE("mpc on argmin_qp_solver holds a soft state bound exactly once the lin
         REQUIRE(out->status == ctrlpp::solve_result_status::converged);
         CHECK_THAT(out->input(0), Catch::Matchers::WithinAbs(-9.0, 1e-7));
     }
+}
+
+namespace
+{
+
+constexpr double planar_dt = 0.1;
+constexpr double planar_state_bound = 5.0;
+
+using planar_mpc = ctrlpp::mpc<double, 4, 2, ctrlpp::argmin_qp_solver>;
+
+ctrlpp::discrete_state_space<double, 4, 2, 4> make_planar_double_integrator()
+{
+    Eigen::Matrix4d A = Eigen::Matrix4d::Identity();
+    A(0, 1) = planar_dt;
+    A(2, 3) = planar_dt;
+    Eigen::Matrix<double, 4, 2> B = Eigen::Matrix<double, 4, 2>::Zero();
+    B(0, 0) = 0.5 * planar_dt * planar_dt;
+    B(1, 0) = planar_dt;
+    B(2, 1) = 0.5 * planar_dt * planar_dt;
+    B(3, 1) = planar_dt;
+    return {A, B, Eigen::Matrix4d::Identity(), Eigen::Matrix<double, 4, 2>::Zero()};
+}
+
+ctrlpp::mpc_config<double, 4, 2> make_planar_soft_bounded_config()
+{
+    ctrlpp::mpc_config<double, 4, 2> cfg{};
+    cfg.horizon = 20;
+    cfg.Q = Eigen::Matrix4d::Identity();
+    cfg.R = 0.1 * Eigen::Matrix2d::Identity();
+    cfg.u_min = Eigen::Vector2d::Constant(-1.0);
+    cfg.u_max = Eigen::Vector2d::Constant(1.0);
+    cfg.x_min = Eigen::Vector4d::Constant(-planar_state_bound);
+    cfg.x_max = Eigen::Vector4d::Constant(planar_state_bound);
+    return cfg;
+}
+
+}
+
+TEST_CASE("mpc on argmin_qp_solver returns the hard problem's first input at the default linear weight and tolerances when no bound is active",
+        "[mpc][argmin][qp][exact-penalty][default-tolerance]")
+{
+    const auto sys = make_planar_double_integrator();
+    const auto soft_cfg = make_planar_soft_bounded_config();
+    auto hard_cfg = soft_cfg;
+    hard_cfg.hard_state_constraints = true;
+
+    auto soft = ctrlpp::test::constructed(planar_mpc::create(sys, soft_cfg, ctrlpp::argmin_qp_solver{}));
+    auto hard = ctrlpp::test::constructed(planar_mpc::create(sys, hard_cfg, ctrlpp::argmin_qp_solver{1e-9, 1e-9, 200000, false, true, true}));
+
+    Eigen::Vector4d x(1.0, 0.0, -0.5, 0.0);
+    double largest_gap = 0.0;
+    for(std::int32_t step = 0; step < 50; ++step)
+    {
+        const auto u = soft.solve(x);
+        const auto reference = hard.solve(x);
+        REQUIRE(u.has_value());
+        REQUIRE(reference.has_value());
+        CHECK(u->status == ctrlpp::solve_result_status::converged);
+        CHECK(reference->status == ctrlpp::solve_result_status::converged);
+        largest_gap = std::max(largest_gap, (u->input - reference->input).lpNorm<Eigen::Infinity>());
+
+        x = sys.A * x + sys.B * u->input;
+        REQUIRE(x.cwiseAbs().maxCoeff() < planar_state_bound);
+    }
+    CHECK(largest_gap <= 1e-4);
 }
 
 #endif
