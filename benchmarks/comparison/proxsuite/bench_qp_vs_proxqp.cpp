@@ -55,7 +55,7 @@ int main(int argc, char** argv)
                                               .A = problems::make_dense_mpc_constraint_matrix(),
                                               .l = program.l,
                                               .u = program.u};
-    ctrlpp::osqp_solver ctrlpp_solver(tolerance, tolerance, iteration_budget, false, true, true);
+    ctrlpp::osqp_solver ctrlpp_solver{ctrlpp::osqp_options{.eps_abs = tolerance, .eps_rel = tolerance, .max_iter = iteration_budget}};
     if(!ctrlpp_solver.setup(ctrlpp_problem).has_value())
     {
         std::fprintf(stderr, "ctrlpp::osqp_solver setup failed; a timing measured against a solver that was never set up is meaningless\n");

@@ -100,7 +100,7 @@ struct tight_qp_solver
 {
     using scalar_type = double;
 
-    osqp_solver inner_{eps_qp, eps_qp, 40000, false, true, true};
+    osqp_solver inner_{osqp_options{.eps_abs = eps_qp, .eps_rel = eps_qp, .max_iter = 40000}};
 
     auto setup(const qp_problem<double>& problem) -> ctrlpp::expected<void, osqp_setup_error> { return inner_.setup(problem); }
     auto solve(const qp_update<double>& update) -> qp_result<double> { return inner_.solve(update); }

@@ -258,7 +258,7 @@ int main()
             const char* pol = polish ? "on" : "off";
 
             // ---- OSQP: setup once, replay the churning IC sequence ----
-            ctrlpp::osqp_solver osqp(1e-3, 1e-3, 4000, false, true, polish);
+            ctrlpp::osqp_solver osqp{ctrlpp::osqp_options{.polishing = polish}};
             if(!osqp.setup(data.problem).has_value())
             {
                 std::fprintf(stderr, "ctrlpp::osqp_solver setup failed; a timing measured against a solver that was never set up is meaningless\n");

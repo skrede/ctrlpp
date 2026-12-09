@@ -76,12 +76,12 @@ ctrlpp::mpc_config<double, 2, 1> make_unweighted_tracking_config()
 
 ctrlpp::osqp_solver make_unrefined_solver()
 {
-    return ctrlpp::osqp_solver{1e-3, 1e-3, default_max_iter, false, true, true, false};
+    return ctrlpp::osqp_solver{ctrlpp::osqp_options{.refine = false}};
 }
 
 ctrlpp::osqp_solver make_solver_at_osqp_scaling(bool refine)
 {
-    return ctrlpp::osqp_solver{1e-3, 1e-3, default_max_iter, false, true, true, refine, 1e-6, 10};
+    return ctrlpp::osqp_solver{ctrlpp::osqp_options{.refine = refine, .scaling = 10}};
 }
 
 ctrlpp::qp_result<double> make_result(ctrlpp::solve_status status, double base, std::int32_t iterations, double solve_time)
@@ -122,7 +122,7 @@ ctrlpp::qp_problem<double> make_box_qp()
 
 ctrlpp::expected<void, ctrlpp::osqp_setup_error> setup_with(double eps_abs, double refine_eps_rel)
 {
-    ctrlpp::osqp_solver solver{eps_abs, 1e-3, default_max_iter, false, true, true, true, refine_eps_rel};
+    ctrlpp::osqp_solver solver{ctrlpp::osqp_options{.eps_abs = eps_abs, .refine_eps_rel = refine_eps_rel}};
     return solver.setup(make_box_qp());
 }
 
@@ -195,7 +195,7 @@ TEST_CASE("the refine also runs without a linear slack weight and is no less acc
 
     auto refined = tracking_mpc::create(sys, cfg, ctrlpp::osqp_solver{});
     auto unrefined = tracking_mpc::create(sys, cfg, make_unrefined_solver());
-    auto reference = tracking_mpc::create(sys, cfg, ctrlpp::osqp_solver{1e-10, 1e-10, 200000, false, true, true, false});
+    auto reference = tracking_mpc::create(sys, cfg, ctrlpp::osqp_solver{ctrlpp::osqp_options{.eps_abs = 1e-10, .eps_rel = 1e-10, .max_iter = 200000, .refine = false}});
     REQUIRE(refined.has_value());
     REQUIRE(unrefined.has_value());
     REQUIRE(reference.has_value());

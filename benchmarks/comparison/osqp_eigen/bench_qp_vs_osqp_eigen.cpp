@@ -37,13 +37,11 @@ class ctrlpp_arm
 {
 public:
     explicit ctrlpp_arm(const problems::dense_program& program)
-        : ready{false}, solver{tolerance, tolerance, iteration_budget, false, true, true}, answer{},
-          update{.q = program.q, .l = program.l, .u = program.u},
-          problem{.P = problems::make_dense_mpc_hessian(),
-                  .q = program.q,
-                  .A = problems::make_dense_mpc_constraint_matrix(),
-                  .l = program.l,
-                  .u = program.u}
+        : ready{false}
+        , solver{ctrlpp::osqp_options{.eps_abs = tolerance, .eps_rel = tolerance, .max_iter = iteration_budget}}
+        , answer{}
+        , update{.q = program.q, .l = program.l, .u = program.u}
+        , problem{.P = problems::make_dense_mpc_hessian(), .q = program.q, .A = problems::make_dense_mpc_constraint_matrix(), .l = program.l, .u = program.u}
     {
         ready = solver.setup(problem).has_value();
         if(ready)

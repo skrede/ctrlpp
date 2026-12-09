@@ -35,7 +35,7 @@ explicit argmin_qp_solver(double eps_abs = 1e-3,
                           bool polishing = true);
 ```
 
-Constructs the solver, binding argmin's stable QP contract: tolerances, iteration budget, warm start and polish. Its six arguments are the first six of `osqp_solver`'s constructor, with the same defaults; `osqp_solver`'s `refine`, `refine_eps_rel` and `scaling` have no counterpart here.
+Constructs the solver, binding argmin's stable QP contract: tolerances, iteration budget, warm start and polish. Its six arguments match `osqp_solver`'s positional constructor, with the same defaults; `osqp_options`' `refine`, `refine_eps_rel` and `scaling` have no counterpart here.
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|

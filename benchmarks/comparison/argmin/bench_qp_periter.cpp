@@ -166,7 +166,7 @@ int main()
         {
             // ---- OSQP: eps ~ 0 so it never terminates early; cap at N; no polish; cold ----
             {
-                ctrlpp::osqp_solver osqp(1e-14, 1e-14, N, false, false, false);
+                ctrlpp::osqp_solver osqp{ctrlpp::osqp_options{.eps_abs = 1e-14, .eps_rel = 1e-14, .max_iter = N, .warm_starting = false, .polishing = false}};
                 if(!osqp.setup(data.problem).has_value())
                 {
                     std::fprintf(stderr, "ctrlpp::osqp_solver setup failed; a timing measured against a solver that was never set up is meaningless\n");

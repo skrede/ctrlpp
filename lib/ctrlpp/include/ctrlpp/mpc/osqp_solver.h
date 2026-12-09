@@ -4,6 +4,7 @@
 // @cite stellato2020 -- Stellato, Banjac, Goulart, Bemporad & Boyd, "OSQP: An Operator Splitting Solver for Quadratic Programs", Math. Prog. Comp. 12(4):637-672, 2020
 
 #include "ctrlpp/mpc/qp_types.h"
+#include "ctrlpp/mpc/osqp_options.h"
 
 #include "ctrlpp/mpc/detail/osqp_refine.h"
 #include "ctrlpp/mpc/detail/osqp_interop.h"
@@ -26,29 +27,25 @@ class osqp_solver
 public:
     using scalar_type = double;
 
-    explicit osqp_solver(double eps_abs = 1e-3, double eps_rel = 1e-3, std::int32_t max_iter = 4000, bool verbose = false, bool warm_starting = true, bool polishing = true,
-            bool refine = true, double refine_eps_rel = 1e-6, std::int32_t scaling = 2)
+    explicit osqp_solver(const osqp_options& options = {})
         : m_p_upper{}
         , m_solver{}
         , m_a{}
         , m_osqp_lower{}
         , m_osqp_upper{}
-        , m_max_iter{max_iter}
-        , m_scaling{scaling}
-        , m_warm_starting{warm_starting}
-        , m_eps_abs{eps_abs}
-        , m_eps_rel{eps_rel}
-        , m_refine_eps_rel{refine_eps_rel}
-        , m_polishing{polishing}
-        , m_refine{refine}
-        , m_verbose{verbose}
+        , m_options{options}
         , m_n_vars{0}
         , m_n_constraints{0}
     {
     }
 
+    explicit osqp_solver(double eps_abs, double eps_rel = 1e-3, std::int32_t max_iter = 4000, bool verbose = false, bool warm_starting = true, bool polishing = true)
+        : osqp_solver(osqp_options{.eps_abs = eps_abs, .eps_rel = eps_rel, .max_iter = max_iter, .verbose = verbose, .warm_starting = warm_starting, .polishing = polishing})
+    {
+    }
+
     explicit osqp_solver(qp_preset preset)
-        : osqp_solver(1e-3, 1e-3, 4000, false, true, preset == qp_preset::accuracy)
+        : osqp_solver(osqp_options{.polishing = preset == qp_preset::accuracy})
     {
     }
 
@@ -61,7 +58,7 @@ public:
     ctrlpp::expected<void, osqp_setup_error> setup(const qp_problem<double>& problem)
     {
         m_solver.reset();
-        if(!accepts_refine_tolerance() || !accepts_scaling())
+        if(!accepts_refine_tolerance())
             return ctrlpp::unexpected(osqp_setup_error::setup_failed);
         prepare_sparse_matrices(problem);
         if(problem.l.size() != m_n_constraints || problem.u.size() != m_n_constraints)
@@ -88,9 +85,9 @@ public:
 
         osqp_solve(m_solver.get());
         qp_result<double> first = detail::read_osqp_result(*m_solver, m_n_vars, m_n_constraints);
-        if(!m_refine || !detail::polish_failed(*m_solver))
+        if(!m_options.refine || !detail::polish_failed(*m_solver))
             return first;
-        return detail::refine(*m_solver, std::move(first), m_refine_eps_rel, m_n_vars, m_n_constraints);
+        return detail::refine(*m_solver, std::move(first), m_options.refine_eps_rel, m_n_vars, m_n_constraints);
     }
 
 private:
@@ -99,15 +96,7 @@ private:
     detail::osqp_sparse_matrix m_a;
     Eigen::VectorXd m_osqp_lower;
     Eigen::VectorXd m_osqp_upper;
-    std::int32_t m_max_iter;
-    std::int32_t m_scaling;
-    bool m_warm_starting;
-    double m_eps_abs;
-    double m_eps_rel;
-    double m_refine_eps_rel;
-    bool m_polishing;
-    bool m_refine;
-    bool m_verbose;
+    osqp_options m_options;
     OSQPInt m_n_vars;
     OSQPInt m_n_constraints;
 
@@ -123,9 +112,11 @@ private:
         m_n_constraints = static_cast<OSQPInt>(problem.A.rows());
     }
 
-    bool accepts_refine_tolerance() const { return std::isfinite(m_refine_eps_rel) && m_refine_eps_rel >= 0.0 && (m_refine_eps_rel > 0.0 || m_eps_abs > 0.0); }
-
-    bool accepts_scaling() const { return m_scaling >= 0; }
+    bool accepts_refine_tolerance() const
+    {
+        const double tolerance = m_options.refine_eps_rel;
+        return std::isfinite(tolerance) && tolerance >= 0.0 && (tolerance > 0.0 || m_options.eps_abs > 0.0);
+    }
 
     bool accepts_bound(const Eigen::VectorXd& bound) const { return bound.size() == 0 || bound.size() == m_n_constraints; }
 
@@ -142,13 +133,13 @@ private:
         detail::osqp_settings settings{OSQPSettings_new()};
         if(settings)
         {
-            settings->eps_abs = m_eps_abs;
-            settings->eps_rel = m_eps_rel;
-            settings->max_iter = m_max_iter;
-            settings->scaling = m_scaling;
-            settings->verbose = m_verbose;
-            settings->warm_starting = m_warm_starting;
-            settings->polishing = m_polishing;
+            settings->eps_abs = m_options.eps_abs;
+            settings->eps_rel = m_options.eps_rel;
+            settings->max_iter = m_options.max_iter;
+            settings->scaling = m_options.scaling;
+            settings->verbose = m_options.verbose;
+            settings->warm_starting = m_options.warm_starting;
+            settings->polishing = m_options.polishing;
         }
         return settings;
     }

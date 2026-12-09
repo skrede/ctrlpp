@@ -68,7 +68,7 @@ TEST_CASE("mpc input constraints satisfied", "[mpc][property]")
                         .u_max = (Eigen::Matrix<double, 1, 1>() << u_hi).finished(),
                 };
 
-                auto controller_result = OsqpMpc::create(sys, cfg, ctrlpp::osqp_solver(bound_test_eps, bound_test_eps));
+                auto controller_result = OsqpMpc::create(sys, cfg, ctrlpp::osqp_solver{ctrlpp::osqp_options{.eps_abs = bound_test_eps, .eps_rel = bound_test_eps}});
                 RC_ASSERT(controller_result.has_value());
                 auto& controller = *controller_result;
 

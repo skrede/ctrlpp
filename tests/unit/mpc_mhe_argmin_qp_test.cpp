@@ -389,7 +389,8 @@ void check_backends_agree(const ctrlpp::mpc_config<double, NX, NU>& cfg, const k
     const auto argmin = controller_answer_on(sys, cfg, ctrlpp::argmin_qp_solver{eps_mpc, eps_mpc, tight_budget, false, true, false}, x0);
     check_against_reference(argmin, ref, bound);
     #if defined(CTRLPP_HAS_OSQP)
-    const auto osqp = controller_answer_on(sys, cfg, ctrlpp::osqp_solver{eps_mpc, eps_mpc, tight_budget, false, true, false}, x0);
+    const auto osqp =
+            controller_answer_on(sys, cfg, ctrlpp::osqp_solver{ctrlpp::osqp_options{.eps_abs = eps_mpc, .eps_rel = eps_mpc, .max_iter = tight_budget, .polishing = false}}, x0);
     check_against_reference(osqp, ref, bound);
     INFO("argmin to osqp primal distance " << (argmin.primal - osqp.primal).norm());
     CHECK((argmin.primal - osqp.primal).norm() <= 2.0 * bound);
@@ -647,7 +648,8 @@ TEST_CASE("mpc refuses at construction a problem its QP backend refuses at setup
     require_refusal(create_on(std::nullopt, ctrlpp::argmin_qp_solver{eps_terminal, eps_terminal, 0}), ctrlpp::argmin_qp_setup_error::invalid_options);
     require_refusal(create_on(empty_row, ctrlpp::argmin_qp_solver{}), ctrlpp::argmin_qp_setup_error::pose_failed);
     #if defined(CTRLPP_HAS_OSQP)
-    require_refusal(create_on(std::nullopt, ctrlpp::osqp_solver{eps_terminal, eps_terminal, 0}), ctrlpp::osqp_setup_error::setup_failed);
+    require_refusal(
+            create_on(std::nullopt, ctrlpp::osqp_solver{ctrlpp::osqp_options{.eps_abs = eps_terminal, .eps_rel = eps_terminal, .max_iter = 0}}), ctrlpp::osqp_setup_error::setup_failed);
     require_refusal(create_on(empty_row, ctrlpp::osqp_solver{}), ctrlpp::osqp_setup_error::setup_failed);
     #endif
 
@@ -665,7 +667,7 @@ TEST_CASE("mpc refuses the non-finite terminal set that used to fail every solve
     #if defined(CTRLPP_HAS_OSQP)
     require_refusal(create_on(nan_level_box(), ctrlpp::osqp_solver{}), non_finite);
     require_refusal(create_on(nan_level, ctrlpp::osqp_solver{}), non_finite);
-    require_terminal_solve(finite_box(), ctrlpp::osqp_solver{eps_terminal, eps_terminal});
+    require_terminal_solve(finite_box(), ctrlpp::osqp_solver{ctrlpp::osqp_options{.eps_abs = eps_terminal, .eps_rel = eps_terminal}});
     #endif
 }
 
@@ -682,7 +684,7 @@ TEST_CASE("mpc solves the semidefinite, zero-level and vacuous-row terminal sets
         INFO(name);
         require_terminal_solve(set, ctrlpp::argmin_qp_solver{eps_terminal, eps_terminal});
     #if defined(CTRLPP_HAS_OSQP)
-        require_terminal_solve(set, ctrlpp::osqp_solver{eps_terminal, eps_terminal});
+        require_terminal_solve(set, ctrlpp::osqp_solver{ctrlpp::osqp_options{.eps_abs = eps_terminal, .eps_rel = eps_terminal}});
     #endif
     }
 }
