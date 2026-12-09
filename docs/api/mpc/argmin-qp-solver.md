@@ -1,6 +1,6 @@
 # argmin_qp_solver
 
-> **Requires argmin 0.3.5 or a later 0.3 release** (`CTRLPP_ARGMIN_MIN_VERSION`). Enable with `-DCTRLPP_BUILD_ARGMIN=ON` when configuring CMake. Every argmin at or above that version ships `argmin/qp/`, so the backend is active whenever argmin is enabled.
+> **Requires argmin 0.3.6 or a later 0.3 release** (`CTRLPP_ARGMIN_MIN_VERSION`). Enable with `-DCTRLPP_BUILD_ARGMIN=ON` when configuring CMake. Every argmin at or above that version ships `argmin/qp/`, so the backend is active whenever argmin is enabled.
 
 argmin-native QP solver backend for linear MPC and MHE, and the header-only alternative to [`osqp_solver`](osqp-solver.md). Satisfies the `qp_solver` concept and can be named as the `Solver` template parameter of `mpc` and `mhe`. A preconfigured instance is injected through `mpc`'s `create` (its `solver` argument); `mhe` constructs its solver from the `Solver` type. Wraps `argmin::sparse_admm_qp_solver`, a header-only C++ implementation of the same OSQP-class operator-splitting algorithm, returning results on a typed error channel rather than through C-pointer ownership.
 
@@ -18,7 +18,7 @@ Both backends solve the canonical OSQP-form QP `min ½·xᵀPx + qᵀx s.t. l �
 class argmin_qp_solver;
 ```
 
-The class is defined only when `CTRLPP_BUILD_ARGMIN=ON` **and** argmin's QP header (`argmin/qp/sparse_admm_qp.h`) is present. When present, the macro `CTRLPP_HAS_ARGMIN_QP` is defined. Every argmin at or above `CTRLPP_ARGMIN_MIN_VERSION` (0.3.5) ships the header, so no local checkout is required. An argmin below that version is not supported, and the header gate is not a fallback for one; see [Solver backend components](../../getting-started.md#solver-backend-components) for how an older installed argmin is refused.
+The class is defined only when `CTRLPP_BUILD_ARGMIN=ON` **and** argmin's QP header (`argmin/qp/sparse_admm_qp.h`) is present. When present, the macro `CTRLPP_HAS_ARGMIN_QP` is defined. Every argmin at or above `CTRLPP_ARGMIN_MIN_VERSION` (0.3.6) ships the header, so no local checkout is required. An argmin below that version is not supported, and the header gate is not a fallback for one; see [Solver backend components](../../getting-started.md#solver-backend-components) for how an older installed argmin is refused.
 
 ## qp_solver Concept
 
