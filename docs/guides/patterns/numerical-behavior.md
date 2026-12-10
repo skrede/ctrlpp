@@ -364,7 +364,11 @@ otherwise produce silent corruption through intermediate overflow:
   non-finite, and `l1_error::non_finite_gain` when `K_r` is non-finite. The
   overload that takes a cutoff and a sample rate also reports
   `l1_error::invalid_filter_config` when the low-pass filter cannot be designed.
-  It does not throw.
+  Before the gain is computed, both overloads report
+  `l1_error::invalid_parameter_bounds` when a channel's projection bounds do not
+  form a range: a NaN bound, `theta_min` above `theta_max`, `theta_min` at plus
+  infinity or `theta_max` at minus infinity. The infinite defaults are valid, and
+  the cutoff overload reports a rejected filter design first. It does not throw.
 
 - **Particle filter weight depletion:** When no particle explains a finite
   measurement (every likelihood is zero), the normalizer resets to uniform

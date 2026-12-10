@@ -5,7 +5,7 @@
 // one of those three, and each is either exact or derived from the configured
 // numbers:
 //
-//  * The four construction rejections name their specific enumerator and are
+//  * The construction rejections name their specific enumerator and are
 //    the template the rest of the file follows. They are left exactly as they
 //    stand.
 //  * A rejected cycle leaves every piece of carried state BITWISE unchanged and
@@ -50,6 +50,7 @@
 
 #include <cmath>
 #include <limits>
+#include <cstddef>
 #include <utility>
 #include <algorithm>
 
@@ -128,6 +129,32 @@ auto feedforward_gain(const ctrlpp::l1_config<double, 1, 1>& cfg) -> double
     return (1.0 - cfg.predictor_model.A(0, 0)) / cfg.predictor_model.B(0, 0);
 }
 
+template <std::size_t N>
+auto low_pass_filter(double cutoff_hz, double sample_hz) -> ctrlpp::vector_biquad<double, N>
+{
+    auto designed = ctrlpp::vector_biquad<double, N>::low_pass(cutoff_hz, sample_hz);
+    REQUIRE(designed.has_value());
+    return *std::move(designed);
+}
+
+template <std::size_t N>
+auto refusal_by_cutoff(const ctrlpp::l1_config<double, N, N>& cfg, double cutoff_hz = 15.0) -> ctrlpp::l1_error
+{
+    auto result = ctrlpp::l1_controller<double, N, N>::create(cfg, cutoff_hz, 100.0);
+    REQUIRE(!result.has_value());
+    return result.error();
+}
+
+template <std::size_t N>
+auto refusal_by_filter(const ctrlpp::l1_config<double, N, N>& cfg) -> ctrlpp::l1_error
+{
+    auto result = ctrlpp::l1_controller<double, N, N>::create(cfg, low_pass_filter<N>(15.0, 100.0));
+    REQUIRE(!result.has_value());
+    return result.error();
+}
+
+constexpr double infinity = std::numeric_limits<double>::infinity();
+constexpr double not_a_number = std::numeric_limits<double>::quiet_NaN();
 }
 
 TEST_CASE("L1 create rejects a unit-eigenvalue predictor with singular_predictor",
@@ -170,6 +197,95 @@ TEST_CASE("L1 create rejects a filter design at the Nyquist frequency with inval
     auto result = ctrlpp::l1_controller<double>::create(cfg, 50.0, 100.0);
     REQUIRE(!result.has_value());
     CHECK(result.error() == ctrlpp::l1_error::invalid_filter_config);
+}
+
+TEST_CASE("L1 create rejects a NaN lower projection bound with invalid_parameter_bounds", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    cfg.theta_min << not_a_number;
+    CHECK(refusal_by_cutoff(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+}
+
+TEST_CASE("L1 create rejects a NaN upper projection bound with invalid_parameter_bounds", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    cfg.theta_max << not_a_number;
+    CHECK(refusal_by_cutoff(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+}
+
+TEST_CASE("L1 create rejects an inverted projection range with invalid_parameter_bounds", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    cfg.theta_min << 2.0;
+    cfg.theta_max << 1.0;
+    CHECK(refusal_by_cutoff(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+
+    // One ulp of inversion is still an inversion.
+    cfg.theta_max << 1.0;
+    cfg.theta_min << std::nextafter(1.0, infinity);
+    CHECK(refusal_by_cutoff(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+}
+
+TEST_CASE("L1 create rejects a lower bound at plus infinity or an upper bound at minus infinity", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    cfg.theta_min << infinity;
+    cfg.theta_max << infinity;
+    CHECK(refusal_by_cutoff(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+
+    cfg.theta_min << -infinity;
+    cfg.theta_max << -infinity;
+    CHECK(refusal_by_cutoff(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+}
+
+TEST_CASE("L1 create rejects an inversion on one channel of a two-input controller", "[l1][hardening][error]")
+{
+    ctrlpp::l1_config<double, 2, 2> cfg{};
+    cfg.predictor_model.A = 0.9 * ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.predictor_model.B = 0.5 * ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.predictor_model.C = ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.theta_min << -1.0, 2.0;
+    cfg.theta_max << 1.0, 1.0;
+    CHECK(refusal_by_cutoff(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+}
+
+TEST_CASE("L1 create reports a rejected filter design before invalid bounds, and bounds before the gain", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    cfg.theta_min << not_a_number;
+    cfg.theta_max << not_a_number;
+    CHECK(refusal_by_cutoff(cfg, 50.0) == ctrlpp::l1_error::invalid_filter_config);
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+
+    cfg.predictor_model.A << 1.0;
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_parameter_bounds);
+}
+
+TEST_CASE("L1 create accepts the infinite default projection bounds", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    const ctrlpp::l1_config<double, 1, 1> defaults{};
+    cfg.theta_min = defaults.theta_min;
+    cfg.theta_max = defaults.theta_max;
+    CHECK(ctrlpp::l1_controller<double>::create(cfg, 15.0, 100.0).has_value());
+    CHECK(ctrlpp::l1_controller<double>::create(cfg, low_pass_filter<1>(15.0, 100.0)).has_value());
+}
+
+TEST_CASE("L1 create accepts equal finite bounds, and the projection pins the estimate to them", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    cfg.theta_min << 0.5;
+    cfg.theta_max << 0.5;
+    auto ctrl = make_siso_controller(cfg, 15.0, 100.0);
+    REQUIRE(ctrl.evaluate(vec1(0.5), vec1(1.0)).has_value());
+    CHECK(ctrl.sigma_hat()(0) == 0.5);
 }
 
 TEST_CASE("L1 NaN state is rejected without touching the adaptation",

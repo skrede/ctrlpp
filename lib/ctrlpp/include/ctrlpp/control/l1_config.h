@@ -19,6 +19,7 @@ enum class l1_error
     singular_dc_gain,
     non_finite_gain,
     invalid_filter_config,
+    invalid_parameter_bounds,
 };
 
 // Listed in the order l1_controller::evaluate tests them, which follows the controller's data flow, so the cause named
@@ -52,6 +53,21 @@ struct l1_config
     Vector<Scalar, NX> x_hat_0 = Vector<Scalar, NX>::Zero();
     Vector<Scalar, NU> sigma_hat_0 = Vector<Scalar, NU>::Zero();
 };
+
+namespace detail
+{
+
+// Every comparison with a NaN is false, so these three tests refuse a NaN bound as well.
+template <ctrlpp_floating_scalar Scalar, std::size_t NX, std::size_t NU>
+bool valid_theta_bounds(const l1_config<Scalar, NX, NU>& cfg)
+{
+    constexpr Scalar inf = std::numeric_limits<Scalar>::infinity();
+    const auto lo = cfg.theta_min.array();
+    const auto hi = cfg.theta_max.array();
+    return (lo <= hi).all() && (lo < inf).all() && (hi > -inf).all();
+}
+
+}
 
 }
 

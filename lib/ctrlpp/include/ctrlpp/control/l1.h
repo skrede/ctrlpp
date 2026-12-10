@@ -48,6 +48,8 @@ public:
 
     static expected<l1_controller, l1_error> create(const config_type& cfg, Filter filter)
     {
+        if(!detail::valid_theta_bounds(cfg))
+            return unexpected(l1_error::invalid_parameter_bounds);
         auto k_r = compute_k_r(cfg);
         if(!k_r.has_value())
             return unexpected(k_r.error());
