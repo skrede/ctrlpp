@@ -63,7 +63,7 @@ bool is_controllable(const Matrix<Scalar, NX, NX>& A,
                      const Matrix<Scalar, NX, NU>& B);
 ```
 
-Checks the rank of the controllability matrix `[B, AB, A^2 B, ..., A^{n-1} B]`, computed by `Eigen::FullPivLU` with its default threshold. Returns `true` if the rank equals NX. A non-finite entry in `A` or `B` returns `false`, because the rank of a matrix containing a NaN is not defined.
+Checks the rank of the controllability matrix `[B, AB, A^2 B, ..., A^{n-1} B]`, computed by `Eigen::FullPivLU` with its default threshold. Returns `true` if the rank equals NX. For a discrete `A` this is the reachability test, which equals controllability when `A` is invertible. A non-finite entry in `A` or `B` returns `false`, because the rank of a matrix containing a NaN is not defined.
 
 `NX` and `NU` are not deduced from the arguments: `Matrix` is an alias whose dimensions pass through `static_cast<int>`, so the call names them, as in `is_controllable<double, 2, 1>(A, B)`. The same holds for `is_observable`, `is_stable_closed_loop` and `is_stable_observer`.
 

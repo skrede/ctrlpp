@@ -207,9 +207,9 @@ $$
   Measures the percentage of output variance explained by the model; 100 is
   a perfect fit. Both variances are taken about their own means with
   $N - 1$ degrees of freedom. This is a variant of the VAF of
-  [3, Sec. 10.4.3, Eq. (10.22), p. 383], which uses uncentered mean squares
-  and clips the result at 0%; ctrlpp's value is not clipped and can be
-  negative.
+  [3, Sec. 10.4.3, Eq. (10.22), p. 383], which uses uncentered mean squares,
+  clips the result at 0% and scores a one-step prediction where ctrlpp scores
+  a simulation; ctrlpp's value is not clipped and can be negative.
 
 Always validate on data not used for identification (cross-validation) to
 detect overfitting.

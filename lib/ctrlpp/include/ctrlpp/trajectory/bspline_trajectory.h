@@ -149,7 +149,7 @@ private:
         {
             auto const denom = U[static_cast<std::size_t>(i + deg + 1)] - U[static_cast<std::size_t>(i + 1)];
             auto const rise = points[static_cast<std::size_t>(i + 1)] - points[static_cast<std::size_t>(i)];
-            // 0/0 := 0, Piegl & Tiller Eq. 2.5.
+            // On a zero-length knot span the quotient is x/0 and its basis function vanishes, so the term is 0 (Piegl & Tiller Eq. 3.4, p. 94).
             d_points[static_cast<std::size_t>(i)] = denom == Scalar{0} ? Scalar{0} : static_cast<Scalar>(deg) * rise / denom;
         }
 

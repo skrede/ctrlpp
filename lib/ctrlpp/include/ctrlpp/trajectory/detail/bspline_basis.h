@@ -43,7 +43,7 @@ inline Scalar de_boor(Scalar t, std::vector<Scalar> const& points, std::vector<S
         {
             auto const idx = k - degree + j;
             auto const denom = U[static_cast<std::size_t>(idx + degree - r + 1)] - U[static_cast<std::size_t>(idx)];
-            // 0/0 := 0, Piegl & Tiller Eq. 2.5; only t == U[n + 1] with U[n] == U[n + 1] reaches it.
+            // 0/0 := 0 (Piegl & Tiller Eq. 2.5, p. 51) in the alpha of Eq. (5.15), Alg. A5.2, p. 149; only t == U[n + 1] with U[n] == U[n + 1] reaches it.
             auto const alpha = denom == Scalar{0} ? Scalar{0} : (t - U[static_cast<std::size_t>(idx)]) / denom;
             d[static_cast<std::size_t>(j)] = (Scalar{1} - alpha) * d[static_cast<std::size_t>(j - 1)] + alpha * d[static_cast<std::size_t>(j)];
         }

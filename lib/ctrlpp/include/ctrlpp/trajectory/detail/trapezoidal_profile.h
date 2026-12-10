@@ -47,7 +47,7 @@ inline Scalar half_abs_difference_of_squares(Scalar lhs, Scalar rhs)
     return half_ratio_of_products(difference, sum, Scalar{1}, Scalar{1});
 }
 
-// The power-of-two scaling is exact, where std::hypot's three-operand form promises no scaling.
+// The power-of-two scaling of nonnegative arguments is exact save an underflowing component, whose contribution is below rounding; std::hypot's three-operand form promises no scaling.
 // @cite higham2002 -- Higham, "Accuracy and Stability of Numerical Algorithms", 2nd ed., 2002, Sec. 27.8, p. 499
 // @cite anderson2017 -- Anderson, "Algorithm 978: Safe Scaling in the Level 1 BLAS", 2017, Sec. 2.3, p. 12:7
 template <typename Scalar>
