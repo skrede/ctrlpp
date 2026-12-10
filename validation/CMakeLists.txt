@@ -69,6 +69,7 @@ endfunction()
 # to a weaker one.
 function(ctrlpp_validation_case name)
     add_subdirectory(cases/${name})
+    target_sources(${name} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/support/eigen_cache_pin.cpp")
     target_compile_options(${name} PRIVATE ${CTRLPP_WARNING_FLAGS})
 
     add_test(

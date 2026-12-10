@@ -116,12 +116,15 @@ reproducing a run from months ago is not achievable on this route.
 ### Results
 
 The table below is generated from the run described above by
-`tools/validation_results.py`; it is regenerated with `--write` in a reviewed
-commit, so a hand edit to it is a difference the check mode reports rather than
-a correction.  "Digits" is the minimum digits of agreement across the signals of
-a case, `-log10(max relative error)`, and "max abs error" is the absolute error
-of that worst signal.  A row reading `n/a` is a case that failed before it
-produced anything to compare.
+`tools/validation_results.py` and is regenerated with `--write` in a reviewed
+commit.  The check mode compares the labels, the verdicts and the set and order
+of the rows exactly, and the two figures within a band: 0.5 in the digits and a
+factor of 10^0.5 in the error, either way.  A figure that moves past the band
+requires a regeneration, so a hand edit beyond it is a difference the check
+mode reports rather than a correction.  "Digits" is the minimum digits of
+agreement across the signals of a case, `-log10(max relative error)`, and "max
+abs error" is the absolute error of that worst signal.  A row reading `n/a` is a
+case that failed before it produced anything to compare.
 
 <!-- results:begin: generated from a harness run; edit the harness, not this region -->
 | Component | Octave function | Worst-case digits | Max abs error | Verdict |
@@ -168,10 +171,14 @@ rejected record as a case failure rather than emitting an empty comparison file.
 What the run establishes is that all nineteen cases agree with their Octave
 references to the digits shown, in the environment named above.  It does not
 establish that those digits reproduce elsewhere: the interpreter's build, the
-linear-algebra builds, the compiler and the runner image are all unpinned, and
-the freshness check that guards this table is byte-exact, so a run in a
-different environment will fail it until the region is regenerated in a
-reviewed commit.  The table is the published record of one run, not a standing
+linear-algebra builds, the compiler and the runner image are all unpinned.  The
+freshness check that guards this table holds each figure to the band stated
+above, so a run in a different environment that moves a figure past the band
+will fail it until the region is regenerated in a reviewed commit.  The
+cross-algorithm rows are floored to one decimal in the digits and carry a
+two-significant-digit error.  The harness fixes the cache sizes from which
+Eigen sizes its matrix-product blocking, so a case's results do not depend on
+the runner's CPU.  The table is the published record of one run, not a standing
 claim about every environment.
 
 ## Full component matrix
