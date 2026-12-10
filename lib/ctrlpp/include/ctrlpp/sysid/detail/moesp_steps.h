@@ -3,6 +3,8 @@
 
 // @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.6 (PO-MOESP)
 
+#include "ctrlpp/sysid/detail/subspace_lq.h"
+
 #include "ctrlpp/types.h"
 
 #include "ctrlpp/model/state_space.h"
@@ -17,18 +19,6 @@
 namespace ctrlpp::detail
 {
 
-template <typename Derived>
-Eigen::MatrixX<typename Derived::Scalar> block_hankel(const Eigen::MatrixBase<Derived>& signal, Eigen::Index start, Eigen::Index block_rows, Eigen::Index cols)
-{
-    auto ny = signal.rows();
-    Eigen::MatrixX<typename Derived::Scalar> H(ny * block_rows, cols);
-
-    for(Eigen::Index bi = 0; bi < block_rows; ++bi)
-        for(Eigen::Index c = 0; c < cols; ++c)
-            H.block(bi * ny, c, ny, 1) = signal.col(start + bi + c);
-    return H;
-}
-
 template <typename Scalar>
 struct moesp_lq_result
 {
@@ -39,72 +29,32 @@ struct moesp_lq_result
     Eigen::Index j;
 };
 
-// @cite verhaegen2007 -- stacked Hankel matrix [U_f; U_p; Y_p; Y_f]
-template <typename Scalar, typename Derived1, typename Derived2>
-Eigen::MatrixX<Scalar> assemble_moesp_hankel(const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U, Eigen::Index i, Eigen::Index j)
-{
-    auto ny = Y.rows();
-    auto nu = U.rows();
-
-    auto Y_past = block_hankel(Y, 0, i, j);
-    auto Y_future = block_hankel(Y, i, i, j);
-    auto U_past = block_hankel(U, 0, i, j);
-    auto U_future = block_hankel(U, i, i, j);
-
-    auto r1 = nu * i;
-    auto r2 = (nu + ny) * i;
-    auto r3 = ny * i;
-
-    Eigen::MatrixX<Scalar> H(r1 + r2 + r3, j);
-    H.topRows(r1) = U_future;
-    H.middleRows(r1, nu * i) = U_past;
-    H.middleRows(r1 + nu * i, ny * i) = Y_past;
-    H.bottomRows(r3) = Y_future;
-    return H;
-}
-
 // @cite verhaegen2007 -- PO-MOESP projection L32 of the LQ factorization
 template <typename Scalar>
-Eigen::MatrixX<Scalar> extract_moesp_projection(const Eigen::MatrixX<Scalar>& H, Eigen::Index r1, Eigen::Index r2, Eigen::Index r3, Eigen::Index j)
+Eigen::MatrixX<Scalar> extract_moesp_projection(const subspace_lq<Scalar>& lq)
 {
-    auto total_rows = r1 + r2 + r3;
-    auto r_size = std::min(j, total_rows);
-    Eigen::HouseholderQR<Eigen::MatrixX<Scalar>> qr(H.transpose());
-    Eigen::MatrixX<Scalar> R_h = qr.matrixQR().topRows(r_size).template triangularView<Eigen::Upper>();
-    Eigen::MatrixX<Scalar> L = R_h.transpose();
-
-    auto c1 = std::min(r1, L.cols());
-    auto c2 = std::min(r2, L.cols() - c1);
-    auto br3 = std::min(r3, L.rows() - r1 - r2);
+    auto const& L = lq.L;
+    auto c1 = std::min(lq.r1, L.cols());
+    auto c2 = std::min(lq.r2, L.cols() - c1);
+    auto br3 = std::min(lq.r3, L.rows() - lq.r1 - lq.r2);
 
     if(c2 <= 0 || br3 <= 0)
-        return Eigen::MatrixX<Scalar>::Zero(r3, 1);
+        return Eigen::MatrixX<Scalar>::Zero(lq.r3, 1);
 
-    return L.block(r1 + r2, c1, br3, c2);
+    return L.block(lq.r1 + lq.r2, c1, br3, c2);
 }
 
 // @cite verhaegen2007 -- PO-MOESP projection via LQ decomposition
 template <typename Derived1, typename Derived2>
 moesp_lq_result<typename Derived1::Scalar> moesp_projection(const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U, Eigen::Index i)
 {
-    using Scalar = typename Derived1::Scalar;
+    auto const lq = factor_subspace_lq(Y, U, i);
+    auto O_i = extract_moesp_projection(lq);
 
-    auto N = Y.cols();
-    auto ny = Y.rows();
-    auto nu = U.rows();
-    Eigen::Index j = N - 2 * i + 1;
+    auto Y_future = block_hankel(Y, i, i, lq.j);
+    auto U_future = block_hankel(U, i, i, lq.j);
 
-    auto r1 = nu * i;
-    auto r2 = (nu + ny) * i;
-    auto r3 = ny * i;
-
-    auto H = assemble_moesp_hankel<Scalar>(Y, U, i, j);
-    auto O_i = extract_moesp_projection<Scalar>(H, r1, r2, r3, j);
-
-    auto Y_future = block_hankel(Y, i, i, j);
-    auto U_future = block_hankel(U, i, i, j);
-
-    return {O_i, Y_future, U_future, i, j};
+    return {O_i, Y_future, U_future, i, lq.j};
 }
 
 // @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.2.2, Eq. (9.10), p. 299 (A from the shift relation)

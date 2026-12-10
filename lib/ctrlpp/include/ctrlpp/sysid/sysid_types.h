@@ -12,6 +12,7 @@ enum class sysid_error
 {
     record_length_mismatch,
     record_not_single_row,
+    record_rows_mismatch,
     too_few_samples,
     non_finite_sample,
     block_rows_below_order,

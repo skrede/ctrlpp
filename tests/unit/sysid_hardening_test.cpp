@@ -40,14 +40,18 @@
 #include "ctrlpp/sysid/moesp.h"
 #include "ctrlpp/sysid/recursive_arx.h"
 
+#include "../support/subspace_records.h"
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <Eigen/Dense>
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <random>
 #include <complex>
+#include <cstdint>
 #include <utility>
 #include <optional>
 #include <algorithm>
@@ -1263,11 +1267,33 @@ TEST_CASE("MOESP singular values refuse the records the identification refuses",
         CHECK(refusal_of(ctrlpp::moesp_singular_values(Y, U_short)) == ctrlpp::sysid_error::record_length_mismatch);
     }
 
-    SECTION("two rows")
+    SECTION("two outputs and one input are a valid record")
     {
         Eigen::MatrixXd Y_two(2, Y.size());
-        Y_two << Y, Y;
-        CHECK(refusal_of(ctrlpp::moesp_singular_values(Y_two, U)) == ctrlpp::sysid_error::record_not_single_row);
+        Y_two << Y, -Y;
+        auto const sv = ctrlpp::test::constructed(ctrlpp::moesp_singular_values(Y_two, U, 5));
+        CHECK(sv.size() == 10);
+    }
+
+    SECTION("a record without output rows or without input rows")
+    {
+        Eigen::MatrixXd const no_rows(0, Y.size());
+        CHECK(refusal_of(ctrlpp::moesp_singular_values(no_rows, U)) == ctrlpp::sysid_error::record_rows_mismatch);
+        CHECK(refusal_of(ctrlpp::moesp_singular_values(Y, no_rows)) == ctrlpp::sysid_error::record_rows_mismatch);
+    }
+
+    SECTION("differing length and no output rows")
+    {
+        Eigen::MatrixXd const no_rows(0, Y.size() - 1);
+        CHECK(refusal_of(ctrlpp::moesp_singular_values(no_rows, U)) == ctrlpp::sysid_error::record_length_mismatch);
+    }
+
+    SECTION("no output rows, one block row and a NaN")
+    {
+        Eigen::MatrixXd const no_rows(0, Y.size());
+        Eigen::RowVectorXd U_nan = U;
+        U_nan(3) = std::numeric_limits<double>::quiet_NaN();
+        CHECK(refusal_of(ctrlpp::moesp_singular_values(no_rows, U_nan, 1)) == ctrlpp::sysid_error::record_rows_mismatch);
     }
 
     SECTION("one block row leaves the shift relation without a row")
@@ -1289,6 +1315,71 @@ TEST_CASE("MOESP singular values refuse the records the identification refuses",
         Eigen::RowVectorXd Y_nan = Y;
         Y_nan(3) = std::numeric_limits<double>::quiet_NaN();
         CHECK(refusal_of(ctrlpp::moesp_singular_values(Y_nan, U)) == ctrlpp::sysid_error::non_finite_sample);
+    }
+}
+
+namespace
+{
+
+/// Noise-free record of a three-state, two-output system driven by up to three inputs.
+auto mimo_record(Eigen::Index samples, Eigen::Index inputs) -> std::pair<Eigen::MatrixXd, Eigen::MatrixXd>
+{
+    Eigen::MatrixXd A(3, 3);
+    A << 0.8, 0.1, 0.0, -0.2, 0.9, 0.0, 0.0, 0.0, 0.5;
+    Eigen::MatrixXd B(3, 3);
+    B << 0.5, 0.0, 0.1, 0.3, 0.2, 0.0, 0.0, 1.0, 0.2;
+    Eigen::MatrixXd C(2, 3);
+    C << 1.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+    Eigen::MatrixXd D(2, 3);
+    D << 0.0, 0.1, 0.0, 0.0, 0.0, 0.0;
+    std::array<std::int64_t, 3> const seeds{7, 11, 19};
+    Eigen::MatrixXd U(inputs, samples);
+    for(Eigen::Index k = 0; k < inputs; ++k)
+        U.row(k) = ctrlpp::test::lcg(seeds[static_cast<std::size_t>(k)], samples);
+    Eigen::MatrixXd const K = Eigen::MatrixXd::Zero(3, 2);
+    Eigen::MatrixXd const E = Eigen::MatrixXd::Zero(2, samples);
+    Eigen::MatrixXd const Y = ctrlpp::test::simulate_innovation(A, B.leftCols(inputs), C, D.leftCols(inputs), K, U, E);
+    return {Y, U};
+}
+
+}
+
+TEST_CASE("MOESP singular values hold a multi-input multi-output record to both floors", "[moesp][hardening][negative][mimo]")
+{
+    SECTION("the sample floor N + 1 >= (m + 2) i + 1, at m = 2 and i = 5")
+    {
+        auto const [Y19, U19] = mimo_record(19, 2);
+        CHECK(refusal_of(ctrlpp::moesp_singular_values(Y19, U19, 5)) == ctrlpp::sysid_error::too_few_samples);
+
+        // At the floor the projection keeps j - m i = 1 column.
+        auto const [Y20, U20] = mimo_record(20, 2);
+        auto const sv = ctrlpp::test::constructed(ctrlpp::moesp_singular_values(Y20, U20, 5));
+        CHECK(sv.size() == 1);
+    }
+
+    SECTION("the block-row floor (i - 1) l >= 1 at two outputs")
+    {
+        auto const [Y, U] = mimo_record(200, 2);
+        CHECK(refusal_of(ctrlpp::moesp_singular_values(Y, U, 1)) == ctrlpp::sysid_error::block_rows_below_order);
+        auto const sv = ctrlpp::test::constructed(ctrlpp::moesp_singular_values(Y, U, 2));
+        CHECK(sv.size() == 4);
+    }
+
+    SECTION("the default block rows of a two-input record meet the floor")
+    {
+        // min(40 / 4, 30) = 10 sits exactly at the floor, leaving one projection column.
+        auto const [Y, U] = mimo_record(40, 2);
+        auto const sv = ctrlpp::test::constructed(ctrlpp::moesp_singular_values(Y, U));
+        CHECK(sv.size() == 1);
+    }
+
+    SECTION("the default block rows of a three-input record are capped by the floor")
+    {
+        // N / 4 = 10 block rows need N >= 50 at m = 3; the cap lowers the default to 40 / 5 = 8.
+        auto const [Y, U] = mimo_record(40, 3);
+        CHECK(refusal_of(ctrlpp::moesp_singular_values(Y, U, 10)) == ctrlpp::sysid_error::too_few_samples);
+        auto const sv = ctrlpp::test::constructed(ctrlpp::moesp_singular_values(Y, U));
+        CHECK(sv.size() == 1);
     }
 }
 

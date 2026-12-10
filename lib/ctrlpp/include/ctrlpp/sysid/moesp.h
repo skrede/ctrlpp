@@ -8,6 +8,7 @@
 #include "ctrlpp/sysid/sysid_result.h"
 
 #include "ctrlpp/sysid/detail/moesp_steps.h"
+#include "ctrlpp/sysid/detail/subspace_record.h"
 
 #include "ctrlpp/types.h"
 #include "ctrlpp/expected.h"
@@ -21,7 +22,6 @@
 #include <cmath>
 #include <cstddef>
 #include <utility>
-#include <algorithm>
 
 namespace ctrlpp
 {
@@ -36,33 +36,6 @@ struct moesp_subspace
     Eigen::MatrixX<Scalar> gamma;
     Eigen::VectorX<Scalar> singular_values;
 };
-
-inline std::size_t resolve_block_rows(std::size_t block_rows, Eigen::Index samples)
-{
-    if(block_rows != 0)
-        return block_rows;
-    return static_cast<std::size_t>(std::min(samples / 4, Eigen::Index{30}));
-}
-
-template <typename Derived1, typename Derived2>
-expected<void, sysid_error> check_moesp_record(const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U, std::size_t i, std::size_t order)
-{
-    if(Y.cols() != U.cols())
-        return unexpected(sysid_error::record_length_mismatch);
-    if(Y.rows() != 1 || U.rows() != 1)
-        return unexpected(sysid_error::record_not_single_row);
-    auto const ny = static_cast<std::size_t>(Y.rows());
-    auto const samples = static_cast<std::size_t>(Y.cols());
-    if(i == 0 || (i - 1) * ny < order)
-        return unexpected(sysid_error::block_rows_below_order);
-    // N - 2i + 1 < i + order, rearranged so no unsigned subtraction wraps; i > N
-    // already implies it and bounds 3i away from overflow.
-    if(i > samples || samples + 1 < 3 * i + order)
-        return unexpected(sysid_error::too_few_samples);
-    if(!Y.allFinite() || !U.allFinite())
-        return unexpected(sysid_error::non_finite_sample);
-    return {};
-}
 
 // @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.2.2, p. 299 (Gamma = U_1 S_1^{1/2} from the SVD)
 template <std::size_t NX, typename Scalar>
@@ -128,8 +101,10 @@ expected<Eigen::VectorX<typename Derived1::Scalar>, sysid_error> moesp_singular_
 {
     using Scalar = typename Derived1::Scalar;
 
-    auto const i = detail::resolve_block_rows(block_rows, Y.cols());
-    if(auto const gate = detail::check_moesp_record(Y, U, i, 1); !gate)
+    auto const ny = static_cast<std::size_t>(Y.rows());
+    auto const nu = static_cast<std::size_t>(U.rows());
+    auto const i = detail::resolve_block_rows(block_rows, Y.cols(), U.rows(), 1);
+    if(auto const gate = detail::check_subspace_record(Y, U, ny, nu, i, 1, {nu, 1}); !gate)
         return unexpected(gate.error());
 
     auto const projection = detail::moesp_projection(Y, U, static_cast<Eigen::Index>(i));
@@ -142,8 +117,12 @@ template <std::size_t NX, typename Derived1, typename Derived2>
 expected<moesp_result<typename Derived1::Scalar, NX, 1, 1>, sysid_error> moesp(const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U, std::size_t block_rows = 0)
 {
     static_assert(NX >= 1, "moesp requires NX >= 1");
-    auto const i = detail::resolve_block_rows(block_rows, Y.cols());
-    if(auto const gate = detail::check_moesp_record(Y, U, i, NX); !gate)
+    if(Y.cols() != U.cols())
+        return unexpected(sysid_error::record_length_mismatch);
+    if(Y.rows() != 1 || U.rows() != 1)
+        return unexpected(sysid_error::record_not_single_row);
+    auto const i = detail::resolve_block_rows(block_rows, Y.cols(), 1, NX);
+    if(auto const gate = detail::check_subspace_record(Y, U, 1, 1, i, NX, {1, NX}); !gate)
         return unexpected(gate.error());
 
     auto const projection = detail::moesp_projection(Y, U, static_cast<Eigen::Index>(i));

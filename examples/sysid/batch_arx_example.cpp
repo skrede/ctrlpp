@@ -45,6 +45,9 @@ int main()
             case ctrlpp::sysid_error::record_not_single_row:
                 reason = "a record is not a single row";
                 break;
+            case ctrlpp::sysid_error::record_rows_mismatch:
+                reason = "a record has the wrong number of rows";
+                break;
             case ctrlpp::sysid_error::too_few_samples:
                 reason = "fewer samples than the model order requires";
                 break;

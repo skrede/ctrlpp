@@ -1,6 +1,8 @@
 #include "ctrlpp/sysid/moesp.h"
 #include "ctrlpp/sysid.h"
 
+#include "../support/subspace_records.h"
+
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -196,5 +198,96 @@ TEST_CASE("MOESP recovers C consistent with the observability subspace")
         Eigen::Matrix<double, 1, 1> uv;
         uv(0, 0) = u;
         x_id = (sys.A * x_id + sys.B * uv).eval();
+    }
+}
+
+namespace
+{
+
+// Three states, two inputs, two outputs; the record the subspace oracles share.
+struct mimo_system
+{
+    Eigen::MatrixXd A;
+    Eigen::MatrixXd B;
+    Eigen::MatrixXd C;
+    Eigen::MatrixXd D;
+    Eigen::MatrixXd K;
+};
+
+mimo_system three_state_system()
+{
+    mimo_system sys{Eigen::MatrixXd(3, 3), Eigen::MatrixXd(3, 2), Eigen::MatrixXd(2, 3), Eigen::MatrixXd(2, 2), Eigen::MatrixXd(3, 2)};
+    sys.A << 0.8, 0.1, 0.0, -0.2, 0.9, 0.0, 0.0, 0.0, 0.5;
+    sys.B << 0.5, 0.0, 0.3, 0.2, 0.0, 1.0;
+    sys.C << 1.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+    sys.D << 0.0, 0.1, 0.0, 0.0;
+    sys.K << 0.3, 0.0, 0.1, 0.1, 0.0, 0.4;
+    return sys;
+}
+
+Eigen::MatrixXd two_input_record(Eigen::Index samples)
+{
+    Eigen::MatrixXd U(2, samples);
+    U.row(0) = ctrlpp::test::lcg(7, samples);
+    U.row(1) = ctrlpp::test::lcg(11, samples);
+    return U;
+}
+
+Eigen::MatrixXd noise_free_response(const mimo_system& sys, const Eigen::MatrixXd& U)
+{
+    Eigen::MatrixXd const E = Eigen::MatrixXd::Zero(sys.C.rows(), U.cols());
+    return ctrlpp::test::simulate_innovation(sys.A, sys.B, sys.C, sys.D, sys.K, U, E);
+}
+
+}
+
+TEST_CASE("The test generator follows the Park-Miller recurrence", "[moesp][mimo]")
+{
+    // 16807 * 7 = 117649, 16807 * 117649 = 1977326743, 16807 * 1977326743 mod (2^31 - 1) = 621132276.
+    Eigen::RowVectorXd const s = ctrlpp::test::lcg(7, 3);
+    REQUIRE(s.size() == 3);
+    CHECK(s(0) == 117649.0 / 2147483647.0 - 0.5);
+    CHECK(s(1) == 1977326743.0 / 2147483647.0 - 0.5);
+    CHECK(s(2) == 621132276.0 / 2147483647.0 - 0.5);
+}
+
+TEST_CASE("MOESP singular values reveal the order of a noise-free multi-input multi-output record", "[moesp][mimo]")
+{
+    auto const sys = three_state_system();
+    Eigen::MatrixXd const U = two_input_record(2000);
+    Eigen::MatrixXd const Y = noise_free_response(sys, U);
+
+    auto const singular_values = ctrlpp::moesp_singular_values(Y, U, 10);
+    REQUIRE(singular_values.has_value());
+    auto const& sv = *singular_values;
+    REQUIRE(sv.size() == 20);
+    for(Eigen::Index k = 1; k < sv.size(); ++k)
+        CHECK(sv(k) <= sv(k - 1));
+    CAPTURE(sv(2), sv(3));
+    CHECK(sv(2) > 1e8 * sv(3));
+}
+
+TEST_CASE("MOESP singular values accept records with unequal input and output counts", "[moesp][mimo]")
+{
+    auto const sys = three_state_system();
+    Eigen::MatrixXd const U = two_input_record(2000);
+
+    SECTION("one output, two inputs")
+    {
+        Eigen::MatrixXd const Y = noise_free_response(sys, U).topRows(1);
+        auto const sv = ctrlpp::moesp_singular_values(Y, U, 10);
+        REQUIRE(sv.has_value());
+        CHECK(sv->size() == 10);
+    }
+
+    SECTION("two outputs, one input")
+    {
+        mimo_system single_input = sys;
+        single_input.B = sys.B.leftCols(1);
+        single_input.D = sys.D.leftCols(1);
+        Eigen::MatrixXd const U1 = U.topRows(1);
+        auto const sv = ctrlpp::moesp_singular_values(noise_free_response(single_input, U1), U1, 10);
+        REQUIRE(sv.has_value());
+        CHECK(sv->size() == 20);
     }
 }
