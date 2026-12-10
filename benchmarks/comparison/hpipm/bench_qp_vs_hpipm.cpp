@@ -17,8 +17,7 @@
 #include "ctrlpp/mpc/osqp_solver.h"
 #include "ctrlpp/model/state_space.h"
 
-extern "C"
-{
+extern "C" {
 #include <hpipm_d_ocp_qp_dim.h>
 #include <hpipm_d_ocp_qp.h>
 #include <hpipm_d_ocp_qp_sol.h>
@@ -28,14 +27,21 @@ extern "C"
 
 #include <Eigen/Dense>
 
-#include <cstdlib>
-#include <cstdint>
-#include <fstream>
-#include <memory>
+#include <array>
+#include <cstdio>
 #include <vector>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <algorithm>
 
 namespace
 {
+
+constexpr char const* deviation_metric = "max abs deviation of the two arms' planned input sequences u_0..u_{N-1}";
+constexpr char const* residual_metric = "max of the residuals this arm reports against its own tolerance";
+constexpr char const* ctrlpp_label = "ctrlpp::mpc::solve";
+constexpr char const* hpipm_label = "hpipm::d_ocp_qp_ipm_solve";
 
 struct aligned_buffer
 {
@@ -50,10 +56,19 @@ struct aligned_buffer
 
     aligned_buffer(const aligned_buffer&) = delete;
     aligned_buffer& operator=(const aligned_buffer&) = delete;
-    aligned_buffer(aligned_buffer&& o) noexcept : p{o.p} { o.p = nullptr; }
+    aligned_buffer(aligned_buffer&& o) noexcept
+        : p{o.p}
+    {
+        o.p = nullptr;
+    }
     aligned_buffer& operator=(aligned_buffer&& o) noexcept
     {
-        if(this != &o) { std::free(p); p = o.p; o.p = nullptr; }
+        if(this != &o)
+        {
+            std::free(p);
+            p = o.p;
+            o.p = nullptr;
+        }
         return *this;
     }
     ~aligned_buffer() { std::free(p); }
@@ -72,10 +87,12 @@ int main(int argc, char** argv)
     auto sys = problems::make_double_integrator_4_2_state_space();
     auto cfg = problems::make_double_integrator_4_2_config(N);
     auto x0 = problems::double_integrator_4_2_x0_default();
+    // HPIPM below bounds every state hard and weights stage N by Q, so ctrlpp's arm is posed the same problem.
+    cfg.hard_state_constraints = true;
+    cfg.Qf = cfg.Q;
 
-    auto ctrlpp_mpc = ctrlpp::bench::built_or_exit(
-        ctrlpp::mpc<double, NX, NU, ctrlpp::osqp_solver>::create(sys, cfg), "ctrlpp_mpc");
-    [[maybe_unused]] auto warm = ctrlpp_mpc.solve(x0);
+    auto ctrlpp_mpc = ctrlpp::bench::built_or_exit(ctrlpp::mpc<double, NX, NU, ctrlpp::osqp_solver>::create(sys, cfg), "ctrlpp_mpc");
+    const bool ctrlpp_solved = ctrlpp_mpc.solve(x0).has_value();
 
     // --- HPIPM dimensions -----------------------------------------------------
     constexpr int nx = static_cast<int>(NX);
@@ -95,9 +112,7 @@ int main(int argc, char** argv)
     aligned_buffer dim_buf{static_cast<std::size_t>(d_ocp_qp_dim_memsize(N))};
     d_ocp_qp_dim dim{};
     d_ocp_qp_dim_create(N, &dim, dim_buf.p);
-    d_ocp_qp_dim_set_all(nx_vec.data(), nu_vec.data(),
-                         nbx_vec.data(), nbu_vec.data(),
-                         ng_vec.data(),  ns_vec.data(), &dim);
+    d_ocp_qp_dim_set_all(nx_vec.data(), nu_vec.data(), nbx_vec.data(), nbu_vec.data(), ng_vec.data(), ns_vec.data(), &dim);
     for(int k = 0; k <= N; ++k)
         d_ocp_qp_dim_set_nbxe(k, nbxe_vec[k], &dim);
 
@@ -179,40 +194,56 @@ int main(int argc, char** argv)
     d_ocp_qp_ipm_ws ws{};
     d_ocp_qp_ipm_ws_create(&dim, &arg, &ws, ws_buf.p);
 
-    // Warm up
     d_ocp_qp_ipm_solve(&qp, &qp_sol, &arg, &ws);
+    int hpipm_status = -1;
+    d_ocp_qp_ipm_get_status(&ws, &hpipm_status);
+    const auto ctrlpp_plan = ctrlpp_mpc.trajectory();
+    if(!ctrlpp_solved || !ctrlpp_plan.has_value() || hpipm_status != SUCCESS)
+    {
+        std::fprintf(stderr, "a solver declined the problem; the reported figures would be meaningless\n");
+        return 1;
+    }
 
-    // --- Benchmark ------------------------------------------------------------
+    double input_deviation = 0.0;
+    Eigen::Vector<double, NU> hpipm_u;
+    for(int k = 0; k < N; ++k)
+    {
+        d_ocp_qp_sol_get_u(k, &qp_sol, hpipm_u.data());
+        input_deviation = std::max(input_deviation, (ctrlpp_plan->second[static_cast<std::size_t>(k)] - hpipm_u).cwiseAbs().maxCoeff());
+    }
+
+    // ctrlpp's figure is OSQP's absolute primal and dual residual (tolerance 1e-3); HPIPM's is its interior-point
+    // stationarity, equality, inequality and complementarity residual (tolerance 1e-6).
+    const ctrlpp::mpc_diagnostics<double> ctrlpp_diag = ctrlpp_mpc.diagnostics();
+    const double ctrlpp_residual = std::max(ctrlpp_diag.primal_residual, ctrlpp_diag.dual_residual);
+    std::array<double, 4> hpipm_res{};
+    d_ocp_qp_ipm_get_max_res_stat(&ws, &hpipm_res[0]);
+    d_ocp_qp_ipm_get_max_res_eq(&ws, &hpipm_res[1]);
+    d_ocp_qp_ipm_get_max_res_ineq(&ws, &hpipm_res[2]);
+    d_ocp_qp_ipm_get_max_res_comp(&ws, &hpipm_res[3]);
+    const double hpipm_residual = *std::max_element(hpipm_res.begin(), hpipm_res.end());
+
     Eigen::Vector<double, NU> hpipm_u0;
-    ankerl::nanobench::Bench bench;
-    bench.title("QP: ctrlpp vs HPIPM")
-        .warmup(50)
-        .minEpochIterations(100)
-        .performanceCounters(true)
-        .relative(true);
-    ctrlpp::bench::apply_smoke_switch(bench, argc, argv);
-    // The agreement figure for this row is unwritten because the competitor is
-    // not available on the station this file was edited on, so it could neither
-    // be computed nor checked there. Whoever builds this target where the
-    // competitor IS available should replace the marker with a cross-arm
-    // deviation and each arm's own criterion.
-    ctrlpp::bench::report_competitor_not_installed(bench);
+    auto solve_ctrlpp = [&]
+    {
+        auto u = ctrlpp_mpc.solve(x0);
+        ankerl::nanobench::doNotOptimizeAway(u);
+    };
+    auto solve_hpipm = [&]
+    {
+        apply_x0(x0);
+        d_ocp_qp_ipm_solve(&qp, &qp_sol, &arg, &ws);
+        d_ocp_qp_sol_get_u(0, &qp_sol, hpipm_u0.data());
+        ankerl::nanobench::doNotOptimizeAway(hpipm_u0);
+    };
 
-    bench
-        .run("ctrlpp::mpc::solve",
-             [&]
-             {
-                 auto u = ctrlpp_mpc.solve(x0);
-                 ankerl::nanobench::doNotOptimizeAway(u);
-             })
-        .run("hpipm::d_ocp_qp_ipm_solve",
-             [&]
-             {
-                 apply_x0(x0);
-                 d_ocp_qp_ipm_solve(&qp, &qp_sol, &arg, &ws);
-                 d_ocp_qp_sol_get_u(0, &qp_sol, hpipm_u0.data());
-                 ankerl::nanobench::doNotOptimizeAway(hpipm_u0);
-             });
+    ankerl::nanobench::Bench bench;
+    bench.title("QP: ctrlpp vs HPIPM").warmup(50).minEpochIterations(100).performanceCounters(true).relative(true);
+    ctrlpp::bench::apply_smoke_switch(bench, argc, argv);
+
+    ctrlpp::bench::report_accuracy(bench, deviation_metric, input_deviation);
+    bench.run(ctrlpp_label, solve_ctrlpp).run(hpipm_label, solve_hpipm);
+    ctrlpp::bench::run_own_criterion_pair(bench, residual_metric, ctrlpp_label, ctrlpp_residual, solve_ctrlpp, hpipm_label, hpipm_residual, solve_hpipm);
 
     std::ofstream csv("bench_qp_vs_hpipm.csv");
     bench.render(ctrlpp::bench::csv_tpl, csv);

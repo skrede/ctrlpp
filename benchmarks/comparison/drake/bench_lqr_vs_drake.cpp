@@ -1,5 +1,7 @@
-// Competitive benchmark: ctrlpp::lqr_gain (DARE-based) vs Drake LinearQuadraticRegulator
+// Timing benchmark: ctrlpp::lqr_gain vs Drake's LinearQuadraticRegulator on the same A, B, Q and R.
 // Size-swept NX in {2, 4, 6, 8, 12, 16, 20, 24, 30}. NU scales with NX.
+// The two rows time different problems: Drake's LinearQuadraticRegulator(A, B, Q, R) solves the
+// continuous-time algebraic Riccati equation and lqr_gain the discrete-time one, so no agreement is computed.
 //
 // Drake requires manual installation. No AUR package. Bazel-only build system.
 // Pre-built tar.gz available for Ubuntu/macOS. See benchmarks/README.md.
@@ -51,24 +53,23 @@ void run_size_sweep(ankerl::nanobench::Bench& bench, const char* label_ctrlpp, c
 
     // The warmup also asserts the solve succeeds: a benchmark that times a
     // refused solve reports a number for a problem the library declined.
-    (void)ctrlpp::bench::built_or_exit(ctrlpp::lqr_gain<double, NX, NU>(A, B, Q, R),
-                                       "lqr_gain warmup on the chain of integrators");
+    (void)ctrlpp::bench::built_or_exit(ctrlpp::lqr_gain<double, NX, NU>(A, B, Q, R), "lqr_gain warmup on the chain of integrators");
 
     auto warmup_drake = drake::systems::controllers::LinearQuadraticRegulator(A, B, Q, R);
     (void)warmup_drake;
 
     bench.run(label_ctrlpp,
-              [&]
-              {
-                  auto K = ctrlpp::lqr_gain<double, NX, NU>(A, B, Q, R);
-                  ankerl::nanobench::doNotOptimizeAway(K);
-              })
-        .run(label_drake,
-             [&]
-             {
-                 auto r = drake::systems::controllers::LinearQuadraticRegulator(A, B, Q, R);
-                 ankerl::nanobench::doNotOptimizeAway(r);
-             });
+                 [&]
+                 {
+                     auto K = ctrlpp::lqr_gain<double, NX, NU>(A, B, Q, R);
+                     ankerl::nanobench::doNotOptimizeAway(K);
+                 })
+            .run(label_drake,
+                    [&]
+                    {
+                        auto r = drake::systems::controllers::LinearQuadraticRegulator(A, B, Q, R);
+                        ankerl::nanobench::doNotOptimizeAway(r);
+                    });
 }
 
 } // namespace
@@ -76,23 +77,14 @@ void run_size_sweep(ankerl::nanobench::Bench& bench, const char* label_ctrlpp, c
 int main(int argc, char** argv)
 {
     ankerl::nanobench::Bench bench;
-    bench.title("LQR: ctrlpp::lqr_gain (DARE) vs drake::LinearQuadraticRegulator (size sweep)")
-        .warmup(50)
-        .minEpochIterations(100)
-        .performanceCounters(true)
-        .relative(true);
+    bench.title("LQR: ctrlpp::lqr_gain (DARE) vs drake::LinearQuadraticRegulator (size sweep)").warmup(50).minEpochIterations(100).performanceCounters(true).relative(true);
     ctrlpp::bench::apply_smoke_switch(bench, argc, argv);
-    // The agreement figure for this row is unwritten because the competitor is
-    // not available on the station this file was edited on, so it could neither
-    // be computed nor checked there. Whoever builds this target where the
-    // competitor IS available should replace the marker with a cross-arm
-    // deviation and each arm's own criterion.
-    ctrlpp::bench::report_competitor_not_installed(bench);
+    ctrlpp::bench::report_agreement_not_computed(bench, "Drake's LinearQuadraticRegulator solves the continuous-time problem and lqr_gain the discrete-time one");
 
-    run_size_sweep<2, 1>(bench,  "ctrlpp::lqr_gain NX=2",  "drake::LQR NX=2");
-    run_size_sweep<4, 2>(bench,  "ctrlpp::lqr_gain NX=4",  "drake::LQR NX=4");
-    run_size_sweep<6, 2>(bench,  "ctrlpp::lqr_gain NX=6",  "drake::LQR NX=6");
-    run_size_sweep<8, 2>(bench,  "ctrlpp::lqr_gain NX=8",  "drake::LQR NX=8");
+    run_size_sweep<2, 1>(bench, "ctrlpp::lqr_gain NX=2", "drake::LQR NX=2");
+    run_size_sweep<4, 2>(bench, "ctrlpp::lqr_gain NX=4", "drake::LQR NX=4");
+    run_size_sweep<6, 2>(bench, "ctrlpp::lqr_gain NX=6", "drake::LQR NX=6");
+    run_size_sweep<8, 2>(bench, "ctrlpp::lqr_gain NX=8", "drake::LQR NX=8");
     run_size_sweep<12, 3>(bench, "ctrlpp::lqr_gain NX=12", "drake::LQR NX=12");
     run_size_sweep<16, 4>(bench, "ctrlpp::lqr_gain NX=16", "drake::LQR NX=16");
     run_size_sweep<20, 5>(bench, "ctrlpp::lqr_gain NX=20", "drake::LQR NX=20");

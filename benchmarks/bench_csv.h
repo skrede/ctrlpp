@@ -27,9 +27,8 @@ constexpr char const* csv_tpl = R"TEMPLATE("title","name","unit","batch","elapse
 {{/result}})TEMPLATE";
 
 constexpr char const* single_implementation_metric = "no second implementation to compare against";
-constexpr char const* single_implementation_value  = "n/a (single implementation)";
-constexpr char const* competitor_absent_metric     = "competitor not installed on the measuring station";
-constexpr char const* competitor_absent_value      = "n/a (competitor absent)";
+constexpr char const* single_implementation_value = "n/a (single implementation)";
+constexpr char const* agreement_not_computed_metric = "agreement not computed";
 
 inline void report_accuracy(ankerl::nanobench::Bench& bench, char const* metric, double value)
 {
@@ -54,38 +53,33 @@ inline std::string certificate_row(char const* arm_name)
 // and no diagnostic; only never-set aborts. Nothing downstream can detect the
 // inherited case, so no benchmark spells the ordering itself.
 template <typename Op>
-void run_with_accuracy(ankerl::nanobench::Bench& bench, char const* metric, std::string const& name, double value,
-                       Op&& op)
+void run_with_accuracy(ankerl::nanobench::Bench& bench, char const* metric, std::string const& name, double value, Op&& op)
 {
     report_accuracy(bench, metric, value);
     bench.run(name, std::forward<Op>(op));
 }
 
 template <typename Op>
-void run_own_criterion_row(ankerl::nanobench::Bench& bench, char const* metric, char const* arm_name, double value,
-                           Op&& op)
+void run_own_criterion_row(ankerl::nanobench::Bench& bench, char const* metric, char const* arm_name, double value, Op&& op)
 {
     run_with_accuracy(bench, metric, own_criterion_row(arm_name), value, std::forward<Op>(op));
 }
 
 template <typename Op>
-void run_certificate_row(ankerl::nanobench::Bench& bench, char const* metric, char const* arm_name, double value,
-                         Op&& op)
+void run_certificate_row(ankerl::nanobench::Bench& bench, char const* metric, char const* arm_name, double value, Op&& op)
 {
     run_with_accuracy(bench, metric, certificate_row(arm_name), value, std::forward<Op>(op));
 }
 
 template <typename OpA, typename OpB>
-void run_own_criterion_pair(ankerl::nanobench::Bench& bench, char const* metric, char const* name_a, double value_a,
-                            OpA&& op_a, char const* name_b, double value_b, OpB&& op_b)
+void run_own_criterion_pair(ankerl::nanobench::Bench& bench, char const* metric, char const* name_a, double value_a, OpA&& op_a, char const* name_b, double value_b, OpB&& op_b)
 {
     run_own_criterion_row(bench, metric, name_a, value_a, std::forward<OpA>(op_a));
     run_own_criterion_row(bench, metric, name_b, value_b, std::forward<OpB>(op_b));
 }
 
 template <typename OpA, typename OpB>
-void run_certificate_pair(ankerl::nanobench::Bench& bench, char const* metric, char const* name_a, double value_a,
-                          OpA&& op_a, char const* name_b, double value_b, OpB&& op_b)
+void run_certificate_pair(ankerl::nanobench::Bench& bench, char const* metric, char const* name_a, double value_a, OpA&& op_a, char const* name_b, double value_b, OpB&& op_b)
 {
     run_certificate_row(bench, metric, name_a, value_a, std::forward<OpA>(op_a));
     run_certificate_row(bench, metric, name_b, value_b, std::forward<OpB>(op_b));
@@ -93,27 +87,19 @@ void run_certificate_pair(ankerl::nanobench::Bench& bench, char const* metric, c
 
 inline void report_single_implementation(ankerl::nanobench::Bench& bench)
 {
-    bench.context("accuracy_metric", single_implementation_metric)
-        .context("accuracy_value", single_implementation_value);
+    bench.context("accuracy_metric", single_implementation_metric).context("accuracy_value", single_implementation_value);
 }
 
-inline void report_competitor_not_installed(ankerl::nanobench::Bench& bench)
+// The reason lands inside a quoted CSV field, so it must not contain a double quote.
+inline void report_agreement_not_computed(ankerl::nanobench::Bench& bench, char const* reason)
 {
-    bench.context("accuracy_metric", competitor_absent_metric)
-        .context("accuracy_value", competitor_absent_value);
+    bench.context("accuracy_metric", agreement_not_computed_metric).context("accuracy_value", std::string{"n/a ("} + reason + ")");
 }
 
 template <typename Op>
 void run_single_implementation_row(ankerl::nanobench::Bench& bench, std::string const& name, Op&& op)
 {
     report_single_implementation(bench);
-    bench.run(name, std::forward<Op>(op));
-}
-
-template <typename Op>
-void run_competitor_absent_row(ankerl::nanobench::Bench& bench, std::string const& name, Op&& op)
-{
-    report_competitor_not_installed(bench);
     bench.run(name, std::forward<Op>(op));
 }
 
