@@ -137,8 +137,8 @@ int main()
         std::cerr << "MOESP identification rejected the record\n";
         return 1;
     }
-    std::cout << "MOESP: NRMSE=" << ss->metrics.nrmse
-              << "  VAF=" << ss->metrics.vaf << "%"
+    std::cout << "MOESP: NRMSE=" << ss->metrics[0].nrmse
+              << "  VAF=" << ss->metrics[0].vaf << "%"
               << "  cond=" << ss->condition_number << "\n";
 }
 ```

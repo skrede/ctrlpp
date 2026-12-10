@@ -101,8 +101,8 @@ TEST_CASE("moesp_result holds state_space, singular_values, metrics, condition_n
     r.system.A = ctrlpp::Matrix<double, 2, 2>::Identity();
     r.singular_values.resize(2);
     r.singular_values << 10.0, 1.0;
-    r.metrics.nrmse = 0.05;
-    r.metrics.vaf = 99.0;
+    r.metrics[0].nrmse = 0.05;
+    r.metrics[0].vaf = 99.0;
     r.condition_number = 10.0;
     REQUIRE_THAT(r.condition_number, WithinAbs(10.0, 1e-12));
     REQUIRE(r.singular_values.size() == 2);

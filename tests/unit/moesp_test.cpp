@@ -8,8 +8,11 @@
 
 #include <Eigen/Dense>
 
+#include <algorithm>
 #include <cmath>
+#include <complex>
 #include <random>
+#include <vector>
 
 using Catch::Matchers::WithinAbs;
 
@@ -93,7 +96,7 @@ TEST_CASE("MOESP identifies 2nd-order system with good fit")
     auto const& result = *identified;
 
     // Simulate identified model on input data and check output match
-    REQUIRE(result.metrics.nrmse < 0.1);
+    REQUIRE(result.metrics[0].nrmse < 0.1);
     REQUIRE(result.initial_state.allFinite());
 }
 
@@ -117,7 +120,7 @@ TEST_CASE("MOESP VAF > 90 for clean data")
     REQUIRE(identified.has_value());
     auto const& result = *identified;
 
-    REQUIRE(result.metrics.vaf > 90.0);
+    REQUIRE(result.metrics[0].vaf > 90.0);
 }
 
 TEST_CASE("MOESP with measurement noise produces degraded but positive VAF")
@@ -128,9 +131,9 @@ TEST_CASE("MOESP with measurement noise produces degraded but positive VAF")
     REQUIRE(identified.has_value());
     auto const& result = *identified;
 
-    REQUIRE(result.metrics.vaf > 0.0);
+    REQUIRE(result.metrics[0].vaf > 0.0);
     // Should still identify something reasonable with mild noise
-    REQUIRE(result.metrics.vaf < 100.0);
+    REQUIRE(result.metrics[0].vaf < 100.0);
 }
 
 // The output row C must be the first block row of the observability matrix
@@ -289,5 +292,89 @@ TEST_CASE("MOESP singular values accept records with unequal input and output co
         auto const sv = ctrlpp::moesp_singular_values(noise_free_response(single_input, U1), U1, 10);
         REQUIRE(sv.has_value());
         CHECK(sv->size() == 20);
+    }
+}
+
+namespace
+{
+
+double markov_error(const mimo_system& truth, const Eigen::MatrixXd& A, const Eigen::MatrixXd& B, const Eigen::MatrixXd& C, const Eigen::MatrixXd& D)
+{
+    double error = (D - truth.D).cwiseAbs().maxCoeff();
+    Eigen::MatrixXd impulse = B;
+    Eigen::MatrixXd true_impulse = truth.B;
+    for(int k = 0; k < 6; ++k)
+    {
+        error = std::max(error, (C * impulse - truth.C * true_impulse).cwiseAbs().maxCoeff());
+        impulse = A * impulse;
+        true_impulse = truth.A * true_impulse;
+    }
+    return error;
+}
+
+std::vector<std::complex<double>> sorted_poles(const Eigen::MatrixXd& A)
+{
+    Eigen::VectorXcd const eig = Eigen::EigenSolver<Eigen::MatrixXd>(A, false).eigenvalues();
+    std::vector<std::complex<double>> poles(eig.data(), eig.data() + eig.size());
+    std::sort(poles.begin(), poles.end(), [](auto const& a, auto const& b) { return a.real() != b.real() ? a.real() < b.real() : a.imag() < b.imag(); });
+    return poles;
+}
+
+}
+
+TEST_CASE("MOESP recovers a noise-free three-state, two-input, two-output system", "[moesp][mimo]")
+{
+    auto const truth = three_state_system();
+    Eigen::MatrixXd const U = two_input_record(2000);
+    Eigen::MatrixXd const Y = noise_free_response(truth, U);
+
+    auto const identified = ctrlpp::moesp<3, 2, 2>(Y, U, 10);
+    REQUIRE(identified.has_value());
+    auto const& result = *identified;
+    auto const& sys = result.system;
+    double const markov = markov_error(truth, sys.A, sys.B, sys.C, sys.D);
+    CAPTURE(markov);
+    CHECK(markov <= 1e-10);
+
+    auto const poles = sorted_poles(sys.A);
+    auto const true_poles = sorted_poles(truth.A);
+    for(std::size_t k = 0; k < poles.size(); ++k)
+        CHECK(std::abs(poles[k] - true_poles[k]) <= 1e-10);
+
+    REQUIRE(result.metrics.size() == 2);
+    CHECK(result.metrics[0].nrmse < 1e-8);
+    CHECK(result.metrics[1].nrmse < 1e-8);
+}
+
+// Input 1 does not reach the third state and output 1 does not see it, so each reduced record is of order two.
+TEST_CASE("MOESP recovers noise-free systems with unequal input and output counts", "[moesp][mimo]")
+{
+    auto const sys = three_state_system();
+    Eigen::MatrixXd const U = two_input_record(2000);
+    mimo_system reduced{sys.A.topLeftCorner(2, 2), sys.B.topRows(2), sys.C.leftCols(2), sys.D, sys.K.topRows(2)};
+
+    SECTION("two outputs, one input")
+    {
+        reduced.B = reduced.B.leftCols(1).eval();
+        reduced.D = reduced.D.leftCols(1).eval();
+        Eigen::MatrixXd const U1 = U.topRows(1);
+        auto const result = ctrlpp::moesp<2, 1, 2>(noise_free_response(reduced, U1), U1, 10);
+        REQUIRE(result.has_value());
+        auto const& id = result->system;
+        double const markov = markov_error(reduced, id.A, id.B, id.C, id.D);
+        CAPTURE(markov);
+        CHECK(markov <= 1e-10);
+    }
+
+    SECTION("one output, two inputs")
+    {
+        reduced.C = reduced.C.topRows(1).eval();
+        reduced.D = reduced.D.topRows(1).eval();
+        auto const result = ctrlpp::moesp<2, 2, 1>(noise_free_response(reduced, U), U, 10);
+        REQUIRE(result.has_value());
+        auto const& id = result->system;
+        double const markov = markov_error(reduced, id.A, id.B, id.C, id.D);
+        CAPTURE(markov);
+        CHECK(markov <= 1e-10);
     }
 }

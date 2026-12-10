@@ -9,6 +9,8 @@
 
 #include <Eigen/Dense>
 
+#include <array>
+
 namespace ctrlpp
 {
 
@@ -52,12 +54,13 @@ struct moesp_result
         , singular_values{}
         , metrics{}
         , condition_number{}
+        , initial_state{Vector<Scalar, NX>::Zero()}
     {
     }
 
     discrete_state_space<Scalar, NX, NU, NY> system;
     Eigen::VectorX<Scalar> singular_values;
-    fit_metrics<Scalar> metrics;
+    std::array<fit_metrics<Scalar>, NY> metrics;
     Scalar condition_number;
     Vector<Scalar, NX> initial_state;
 };

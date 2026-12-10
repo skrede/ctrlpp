@@ -134,8 +134,8 @@ int main()
               << "  B =\n" << result->system.B << "\n"
               << "  C = " << result->system.C << "\n"
               << "  x0 =\n" << result->initial_state << "\n"
-              << "  NRMSE = " << result->metrics.nrmse << "\n"
-              << "  VAF   = " << result->metrics.vaf << " %\n"
+              << "  NRMSE = " << result->metrics[0].nrmse << "\n"
+              << "  VAF   = " << result->metrics[0].vaf << " %\n"
               << "  Cond  = " << result->condition_number << "\n";
 }
 ```

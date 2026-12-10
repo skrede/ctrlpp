@@ -9,6 +9,7 @@
 
 #include "ctrlpp/sysid/detail/moesp_steps.h"
 #include "ctrlpp/sysid/detail/subspace_record.h"
+#include "ctrlpp/sysid/detail/subspace_metrics.h"
 
 #include "ctrlpp/types.h"
 #include "ctrlpp/expected.h"
@@ -19,6 +20,7 @@
 
 #include <Eigen/Dense>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <utility>
@@ -61,11 +63,11 @@ expected<moesp_subspace<Scalar>, sysid_error> moesp_observability(const Eigen::M
 
 // Filling the result here rather than in moesp_system keeps that function's frame small; the result reaches
 // the caller through a single move.
-template <typename Scalar, std::size_t NX>
-moesp_result<Scalar, NX, 1, 1> assemble_moesp_result(
-        const discrete_state_space<Scalar, NX, 1, 1>& sys, moesp_subspace<Scalar>& subspace, const fit_metrics<Scalar>& metrics, const Vector<Scalar, NX>& x0)
+template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY>
+moesp_result<Scalar, NX, NU, NY> assemble_moesp_result(
+        const discrete_state_space<Scalar, NX, NU, NY>& sys, moesp_subspace<Scalar>& subspace, const std::array<fit_metrics<Scalar>, NY>& metrics, const Vector<Scalar, NX>& x0)
 {
-    moesp_result<Scalar, NX, 1, 1> result;
+    moesp_result<Scalar, NX, NU, NY> result;
     result.system = sys;
     result.singular_values = std::move(subspace.singular_values);
     result.metrics = metrics;
@@ -74,23 +76,23 @@ moesp_result<Scalar, NX, 1, 1> assemble_moesp_result(
     return result;
 }
 
-template <std::size_t NX, typename Scalar, typename Derived1, typename Derived2>
-expected<moesp_result<Scalar, NX, 1, 1>, sysid_error> moesp_system(moesp_subspace<Scalar> subspace, const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U)
+template <std::size_t NX, std::size_t NU, std::size_t NY, typename Scalar, typename Derived1, typename Derived2>
+expected<moesp_result<Scalar, NX, NU, NY>, sysid_error> moesp_system(moesp_subspace<Scalar> subspace, const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U)
 {
-    // The output row is the first block row of Gamma; its first column only
-    // coincides with it for NX = 1.
-    Matrix<Scalar, 1, NX> C = subspace.gamma.topRows(1);
+    // The output rows are the first block row of Gamma, not its first columns.
+    Matrix<Scalar, NY, NX> C = subspace.gamma.topRows(static_cast<Eigen::Index>(NY));
 
     auto A = extract_system_A<Scalar, NX>(subspace.gamma, Y.rows());
     if(!A.allFinite())
         return unexpected(sysid_error::model_not_identified);
 
-    auto const fit = recover_initial_state_and_BD<Scalar, NX>(A, C, Y, U);
+    auto const fit = recover_initial_state_and_BD<Scalar, NX, NU, NY>(A, C, Y, U);
     if(!fit.B.allFinite() || !fit.D.allFinite() || !fit.x0.allFinite())
         return unexpected(sysid_error::model_not_identified);
 
-    discrete_state_space<Scalar, NX, 1, 1> sys{A, fit.B, C, fit.D};
-    return assemble_moesp_result(sys, subspace, compute_moesp_metrics(sys, fit.x0, Y, U), fit.x0);
+    discrete_state_space<Scalar, NX, NU, NY> sys{A, fit.B, C, fit.D};
+    auto const metrics = per_output_metrics<Scalar, NY>(Y, simulate_from_initial_state(sys, fit.x0, U));
+    return assemble_moesp_result(sys, subspace, metrics, fit.x0);
 }
 
 }
@@ -112,24 +114,20 @@ expected<Eigen::VectorX<typename Derived1::Scalar>, sysid_error> moesp_singular_
     return Eigen::VectorX<Scalar>{svd.singularValues()};
 }
 
-template <std::size_t NX, typename Derived1, typename Derived2>
-    requires ctrlpp_floating_scalar<typename Derived1::Scalar>
-expected<moesp_result<typename Derived1::Scalar, NX, 1, 1>, sysid_error> moesp(const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U, std::size_t block_rows = 0)
+template <std::size_t NX, std::size_t NU = 1, std::size_t NY = 1, typename DerivedY, typename DerivedU>
+    requires ctrlpp_floating_scalar<typename DerivedY::Scalar>
+expected<moesp_result<typename DerivedY::Scalar, NX, NU, NY>, sysid_error> moesp(const Eigen::MatrixBase<DerivedY>& Y, const Eigen::MatrixBase<DerivedU>& U, std::size_t block_rows = 0)
 {
-    static_assert(NX >= 1, "moesp requires NX >= 1");
-    if(Y.cols() != U.cols())
-        return unexpected(sysid_error::record_length_mismatch);
-    if(Y.rows() != 1 || U.rows() != 1)
-        return unexpected(sysid_error::record_not_single_row);
-    auto const i = detail::resolve_block_rows(block_rows, Y.cols(), 1, NX);
-    if(auto const gate = detail::check_subspace_record(Y, U, 1, 1, i, NX, {1, NX}); !gate)
+    static_assert(NX >= 1 && NU >= 1 && NY >= 1, "moesp requires NX, NU and NY of at least one");
+    auto const i = detail::resolve_block_rows(block_rows, Y.cols(), static_cast<Eigen::Index>(NU), NX);
+    if(auto const gate = detail::check_subspace_record(Y, U, NY, NU, i, NX, {NU, NX}); !gate)
         return unexpected(gate.error());
 
     auto const projection = detail::moesp_projection(Y, U, static_cast<Eigen::Index>(i));
     auto subspace = detail::moesp_observability<NX>(projection.O_i);
     if(!subspace)
         return unexpected(subspace.error());
-    return detail::moesp_system<NX>(std::move(*subspace), Y, U);
+    return detail::moesp_system<NX, NU, NY>(std::move(*subspace), Y, U);
 }
 
 }

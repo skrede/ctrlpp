@@ -973,7 +973,7 @@ void require_joint_estimate(Eigen::RowVectorXd const& Y, Eigen::RowVectorXd cons
     double const cab_error = std::abs((sys.C * sys.A * sys.B)(0) - (truth.C * truth.A * truth.B)(0));
     double const cx0_error = std::abs((sys.C * x0_hat)(0) - (truth.C * x0)(0));
     double const cax0_error = std::abs((sys.C * sys.A * x0_hat)(0) - (truth.C * truth.A * x0)(0));
-    CAPTURE(sys.D(0, 0), (sys.C * sys.B)(0), (sys.C * sys.A * sys.B)(0), result.metrics.nrmse);
+    CAPTURE(sys.D(0, 0), (sys.C * sys.B)(0), (sys.C * sys.A * sys.B)(0), result.metrics[0].nrmse);
     CAPTURE((sys.C * x0_hat)(0), (sys.C * sys.A * x0_hat)(0), x0_norm);
     CAPTURE(bound.a, bound.c, bound.theta, bound.nrmse);
     CHECK(d_error <= bound.theta);
@@ -981,7 +981,7 @@ void require_joint_estimate(Eigen::RowVectorXd const& Y, Eigen::RowVectorXd cons
     CHECK(cab_error <= markov_error_bound(1, b_norm, result, bound));
     CHECK(cx0_error <= markov_error_bound(0, x0_norm, result, bound));
     CHECK(cax0_error <= markov_error_bound(1, x0_norm, result, bound));
-    CHECK(result.metrics.nrmse <= bound.nrmse);
+    CHECK(result.metrics[0].nrmse <= bound.nrmse);
     if (x0.isZero(0.0))
         CHECK(x0_norm <= bound.theta);
 }
@@ -1148,7 +1148,7 @@ TEST_CASE("MOESP refuses records of differing length", "[moesp][hardening][negat
     CHECK(result.error() == ctrlpp::sysid_error::record_length_mismatch);
 }
 
-TEST_CASE("MOESP refuses a record that is not a single row", "[moesp][hardening][negative]")
+TEST_CASE("MOESP refuses a record whose rows differ from the declared counts", "[moesp][hardening][negative]")
 {
     auto const [Y, U] = complex_pair_record(500);
     Eigen::MatrixXd Y_two(2, Y.size());
@@ -1156,7 +1156,7 @@ TEST_CASE("MOESP refuses a record that is not a single row", "[moesp][hardening]
 
     auto const result = ctrlpp::moesp<2>(Y_two, U);
     REQUIRE_FALSE(result.has_value());
-    CHECK(result.error() == ctrlpp::sysid_error::record_not_single_row);
+    CHECK(result.error() == ctrlpp::sysid_error::record_rows_mismatch);
 }
 
 TEST_CASE("MOESP refuses a record too short for the projection the order needs",
@@ -1232,7 +1232,7 @@ TEST_CASE("MOESP reports the earliest of two violated preconditions", "[moesp][h
     {
         Eigen::MatrixXd Y_two(2, Y.size());
         Y_two << Y_nan, Y;
-        CHECK(refusal_of(ctrlpp::moesp<2>(Y_two, U)) == ctrlpp::sysid_error::record_not_single_row);
+        CHECK(refusal_of(ctrlpp::moesp<2>(Y_two, U)) == ctrlpp::sysid_error::record_rows_mismatch);
     }
 
     SECTION("block rows below the order and too few samples")
@@ -1383,6 +1383,39 @@ TEST_CASE("MOESP singular values hold a multi-input multi-output record to both 
     }
 }
 
+// The declared NU and NY are the record's row counts; a record with fewer input rows is refused.
+TEST_CASE("MOESP refuses a multi-input record whose input rows differ from the declared count", "[moesp][hardening][negative][mimo]")
+{
+    auto const [Y, U] = mimo_record(200, 1);
+    CHECK(refusal_of(ctrlpp::moesp<2, 2, 2>(Y, U)) == ctrlpp::sysid_error::record_rows_mismatch);
+}
+
+// The sample floor N + 1 >= 2i + NU i + NX, at NU = NY = NX = 2 and i = 4: N = 17.
+TEST_CASE("MOESP holds a multi-input multi-output record to the sample floor", "[moesp][hardening][negative][mimo]")
+{
+    auto const [Y16, U16] = mimo_record(16, 2);
+    CHECK(refusal_of(ctrlpp::moesp<2, 2, 2>(Y16, U16, 4)) == ctrlpp::sysid_error::too_few_samples);
+
+    auto const [Y17, U17] = mimo_record(17, 2);
+    CHECK(ctrlpp::moesp<2, 2, 2>(Y17, U17, 4).has_value());
+}
+
+// The block-row floor (i - 1) NY >= NX, at NY = 2 and NX = 3: i = 3.
+TEST_CASE("MOESP holds a multi-output record to the block-row floor", "[moesp][hardening][negative][mimo]")
+{
+    Eigen::MatrixXd A(3, 3);
+    A << 0.8, 0.1, 0.0, -0.2, 0.9, 0.0, 0.0, 0.0, 0.5;
+    Eigen::MatrixXd B(3, 1);
+    B << 0.5, 0.3, 1.0;
+    Eigen::MatrixXd C(2, 3);
+    C << 1.0, 0.0, 0.0, 0.0, 0.0, 1.0;
+    Eigen::MatrixXd const U = ctrlpp::test::lcg(7, 200);
+    Eigen::MatrixXd const Y = ctrlpp::test::simulate_innovation(A, B, C, Eigen::MatrixXd::Zero(2, 1), Eigen::MatrixXd::Zero(3, 2), U, Eigen::MatrixXd::Zero(2, 200));
+
+    CHECK(refusal_of(ctrlpp::moesp<3, 1, 2>(Y, U, 2)) == ctrlpp::sysid_error::block_rows_below_order);
+    CHECK(ctrlpp::moesp<3, 1, 2>(Y, U, 3).has_value());
+}
+
 TEST_CASE("MOESP identifies from a record that does not start at rest", "[moesp][hardening]")
 {
     // The free response C A^t x0 is part of the output; a regression without it
@@ -1439,8 +1472,8 @@ TEST_CASE("MOESP with wrong model order", "[moesp][hardening][negative]")
     double const centered_norm = std::sqrt((Y.array() - Y.mean()).square().sum());
     double const nrmse_floor =
         noise_sd_coarse * std::sqrt(static_cast<double>(N)) / centered_norm;
-    CAPTURE(result.metrics.nrmse, nrmse_floor);
-    REQUIRE(result.metrics.nrmse <= nrmse_floor * (1.0 + residual_norm_allowance(N)));
+    CAPTURE(result.metrics[0].nrmse, nrmse_floor);
+    REQUIRE(result.metrics[0].nrmse <= nrmse_floor * (1.0 + residual_norm_allowance(N)));
 
     // The true order is still recoverable from the spectrum, which is what makes
     // the over-specification harmless: the largest step down between consecutive
@@ -1519,8 +1552,8 @@ TEST_CASE("MOESP identifies known state-space system", "[moesp][hardening][conve
     // Realized ratio: 1.06, against the 0.15 this replaces.
     double const nrmse_floor =
         noise_sd_coarse * std::sqrt(static_cast<double>(N)) / centered_norm;
-    CAPTURE(result.metrics.nrmse, nrmse_floor);
-    REQUIRE(result.metrics.nrmse <= nrmse_floor * (1.0 + residual_norm_allowance(N)));
+    CAPTURE(result.metrics[0].nrmse, nrmse_floor);
+    REQUIRE(result.metrics[0].nrmse <= nrmse_floor * (1.0 + residual_norm_allowance(N)));
 
     // At a requested order of one the condition number is the leading singular
     // value over itself, so it is exactly one whatever the record is. Pinning it

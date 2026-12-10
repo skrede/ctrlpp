@@ -7,10 +7,6 @@
 
 #include "ctrlpp/types.h"
 
-#include "ctrlpp/model/state_space.h"
-
-#include "ctrlpp/sysid/fit_metrics.h"
-
 #include <Eigen/Dense>
 
 #include <cstddef>
@@ -75,51 +71,47 @@ Matrix<Scalar, NX, NX> extract_system_A(const Eigen::MatrixX<Scalar>& Gamma, Eig
     return A;
 }
 
-template <typename Scalar, std::size_t NX>
+template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY>
 struct moesp_input_response
 {
-    Matrix<Scalar, NX, 1> B;
-    Matrix<Scalar, 1, 1> D;
+    Matrix<Scalar, NX, NU> B;
+    Matrix<Scalar, NY, NU> D;
     Vector<Scalar, NX> x0;
 };
 
-// @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.2.4.3, Eqs. (9.23)-(9.25), pp. 306-307 (x0, B, D jointly):
-// row t of the regression is [C X_t, u_t, C A^t], with X_{t+1} = A X_t + u_t I.
-template <typename Scalar, std::size_t NX, typename Derived1, typename Derived2>
-moesp_input_response<Scalar, NX> recover_initial_state_and_BD(
-        const Matrix<Scalar, NX, NX>& A, const Matrix<Scalar, 1, NX>& C, const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U)
+template <typename Scalar, typename Derived>
+void add_input_kronecker(Eigen::Ref<Eigen::MatrixX<Scalar>> M, const Eigen::MatrixBase<Derived>& u)
 {
-    static constexpr auto nx = static_cast<Eigen::Index>(NX);
-    auto const samples = Y.cols();
-    Eigen::MatrixX<Scalar> Phi(samples, 2 * nx + 1);
-    Matrix<Scalar, NX, NX> X = Matrix<Scalar, NX, NX>::Zero();
-    Matrix<Scalar, 1, NX> free_response = C;
-    for(Eigen::Index t = 0; t < samples; ++t)
-    {
-        Phi.block(t, 0, 1, nx) = C * X;
-        Phi(t, nx) = U(0, t);
-        Phi.block(t, nx + 1, 1, nx) = free_response;
-        X = (A * X).eval();
-        X.diagonal().array() += U(0, t);
-        free_response = (free_response * A).eval();
-    }
-    Eigen::VectorX<Scalar> const theta = Phi.colPivHouseholderQr().solve(Y.row(0).transpose());
-    return {theta.head(nx), theta.segment(nx, 1), theta.tail(nx)};
+    auto const n = M.rows();
+    for(Eigen::Index j = 0; j < u.size(); ++j)
+        M.block(0, j * n, n, n).diagonal().array() += u(j);
 }
 
-template <typename Scalar, std::size_t NX, typename Derived1, typename Derived2>
-fit_metrics<Scalar> compute_moesp_metrics(
-        const discrete_state_space<Scalar, NX, 1, 1>& sys, const Vector<Scalar, NX>& x0, const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U)
+// @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.2.4.3, Eqs. (9.23)-(9.25), pp. 306-307 (x0, B, D jointly)
+template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY, typename Derived1, typename Derived2>
+moesp_input_response<Scalar, NX, NU, NY> recover_initial_state_and_BD(
+        const Matrix<Scalar, NX, NX>& A, const Matrix<Scalar, NY, NX>& C, const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U)
 {
+    static constexpr auto nx = static_cast<Eigen::Index>(NX);
+    static constexpr auto nu = static_cast<Eigen::Index>(NU);
+    static constexpr auto ny = static_cast<Eigen::Index>(NY);
     auto const samples = Y.cols();
-    Vector<Scalar, NX> x = x0;
-    Eigen::VectorX<Scalar> y_predicted(samples);
+    Eigen::MatrixX<Scalar> Phi = Eigen::MatrixX<Scalar>::Zero(samples * ny, nx * nu + ny * nu + nx);
+    Eigen::VectorX<Scalar> y(samples * ny);
+    Matrix<Scalar, NX, NX * NU> X = Matrix<Scalar, NX, NX * NU>::Zero();
+    Matrix<Scalar, NY, NX> free_response = C;
     for(Eigen::Index t = 0; t < samples; ++t)
     {
-        y_predicted(t) = (sys.C * x)(0, 0) + sys.D(0, 0) * U(0, t);
-        x = (sys.A * x + sys.B * U(0, t)).eval();
+        Phi.block(t * ny, 0, ny, nx * nu) = C * X;
+        add_input_kronecker<Scalar>(Phi.block(t * ny, nx * nu, ny, ny * nu), U.col(t));
+        Phi.block(t * ny, nx * nu + ny * nu, ny, nx) = free_response;
+        y.segment(t * ny, ny) = Y.col(t);
+        X = (A * X).eval();
+        add_input_kronecker<Scalar>(X, U.col(t));
+        free_response = (free_response * A).eval();
     }
-    return compute_fit_metrics_unchecked(Y.row(0).transpose(), y_predicted);
+    Eigen::VectorX<Scalar> const theta = Phi.colPivHouseholderQr().solve(y);
+    return {theta.head(nx * nu).reshaped(nx, nu), theta.segment(nx * nu, ny * nu).reshaped(ny, nu), theta.tail(nx)};
 }
 
 }
