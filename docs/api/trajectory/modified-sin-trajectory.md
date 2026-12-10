@@ -5,6 +5,7 @@ Modified sinusoidal motion law: a sinusoidal central region with cycloidal regio
 | Property | Value |
 |----------|-------|
 | **Header** | `ctrlpp/trajectory/modified_sin_trajectory.h` |
+| **Errors** | `trajectory_error`, declared in `ctrlpp/trajectory/trajectory_error.h` |
 
 ## Template Parameters
 
@@ -26,13 +27,25 @@ struct config {
 
 `config` has no defaults; every field is required.
 
-## Constructor
+## Construction
 
 ```cpp
-explicit modified_sin_trajectory(config const& cfg);
+static expected<modified_sin_trajectory, trajectory_error> create(config const& cfg);
 ```
 
-The constructor validates nothing and there is no factory. `T` must be finite and strictly positive: `evaluate` divides by it. The direction of travel is the sign of `q1 - q0`; the profile is built for `h = abs(q1 - q0)` and mirrored for a negative displacement. `evaluate` clamps `t` to `[0, T]`.
+`create` is the **only** construction path. The public constructor `explicit modified_sin_trajectory(config const& cfg)`, which validated nothing, is gone: code that built the profile directly now calls `create` and inspects the result. The direction of travel is the sign of `q1 - q0`; the profile is built for `h = abs(q1 - q0)` and mirrored for a negative displacement. `evaluate` clamps `t` to `[0, T]`.
+
+## Rejections
+
+Checked in order:
+
+| Condition | Error | Reason |
+|-----------|-------|--------|
+| NaN or infinite `q0`, `q1` or `T` | `trajectory_error::non_finite_input` | `evaluate` would propagate it into every sample |
+| `T <= 0`, including `-0.0` | `trajectory_error::non_positive_duration` | `evaluate` divides by `T`, and clamping `t` to `[0, T]` is undefined for a negative `T` |
+| `abs(q1 - q0)` is not finite, or the peak velocity `h * (1/T) * 4A` or the peak acceleration `h * (1/T) * (1/T) * 4*pi*A`, with `A = pi/(pi+4)`, is not finite as `evaluate` forms it | `trajectory_error::unrepresentable_duration` | `evaluate` would return an infinite or NaN velocity or acceleration |
+
+A zero displacement (`q0 == q1`) is accepted wherever `1/T` is representable; below that, `evaluate` would form `0 * inf`.
 
 ## Profile Structure
 
@@ -74,9 +87,12 @@ Normalized velocity profile (tau = t/T) with `A = pi/(pi+4)`:
 
 int main()
 {
-    ctrlpp::modified_sin_trajectory<double> traj({
-        .q0 = 0.0, .q1 = 5.0, .T = 2.0
-    });
+    auto const created = ctrlpp::modified_sin_trajectory<double>::create({.q0 = 0.0, .q1 = 5.0, .T = 2.0});
+    if (!created) {
+        std::cerr << "The commanded move has no modified sinusoidal profile\n";
+        return 1;
+    }
+    auto const& traj = *created;
     for (double t = 0; t <= traj.duration(); t += 0.01) {
         auto pt = traj.evaluate(t);
         std::cout << t << "," << pt.position(0) << "," << pt.velocity(0) << "," << pt.acceleration(0) << "\n";

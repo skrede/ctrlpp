@@ -5,6 +5,7 @@ Modified trapezoidal motion law: the acceleration of a trapezoidal velocity prof
 | Property | Value |
 |----------|-------|
 | **Header** | `ctrlpp/trajectory/modified_trap_trajectory.h` |
+| **Errors** | `trajectory_error`, declared in `ctrlpp/trajectory/trajectory_error.h` |
 
 ## Template Parameters
 
@@ -26,13 +27,25 @@ struct config {
 
 `config` has no defaults; every field is required.
 
-## Constructor
+## Construction
 
 ```cpp
-explicit modified_trap_trajectory(config const& cfg);
+static expected<modified_trap_trajectory, trajectory_error> create(config const& cfg);
 ```
 
-The constructor validates nothing and there is no factory. `T` must be finite and strictly positive: `evaluate` divides by it, and `T = 0` evaluates to NaN. The direction of travel is the sign of `q1 - q0`; the profile is built for `h = abs(q1 - q0)` and mirrored for a negative displacement.
+`create` is the **only** construction path. The public constructor `explicit modified_trap_trajectory(config const& cfg)`, which validated nothing, is gone: code that built the profile directly now calls `create` and inspects the result. The direction of travel is the sign of `q1 - q0`; the profile is built for `h = abs(q1 - q0)` and mirrored for a negative displacement.
+
+## Rejections
+
+Checked in order:
+
+| Condition | Error | Reason |
+|-----------|-------|--------|
+| NaN or infinite `q0`, `q1` or `T` | `trajectory_error::non_finite_input` | `evaluate` would propagate it into every sample |
+| `T <= 0`, including `-0.0` | `trajectory_error::non_positive_duration` | `evaluate` divides by `T`, and clamping `t` to `[0, T]` is undefined for a negative `T` |
+| `abs(q1 - q0)` is not finite, `T * T` is not finite (`T` above about `1.34e154` in `double`), or the peak acceleration `h / (2+pi) * 8*pi / (T*T)` or the velocity at `T/2` is not finite as `evaluate` forms it | `trajectory_error::unrepresentable_duration` | `evaluate` would return an infinite or NaN sample, or, past an overflowing `T * T`, round the acceleration to zero and misplace every sample |
+
+A zero displacement (`q0 == q1`) is accepted wherever `T * T` is representable: finite, and not so small that `0 / (T*T)` is NaN.
 
 ## Profile Structure
 
@@ -73,9 +86,12 @@ The profile has 6 phases with fixed T/8 boundaries, symmetric about T/2:
 
 int main()
 {
-    ctrlpp::modified_trap_trajectory<double> traj({
-        .q0 = 0.0, .q1 = 5.0, .T = 2.0
-    });
+    auto const created = ctrlpp::modified_trap_trajectory<double>::create({.q0 = 0.0, .q1 = 5.0, .T = 2.0});
+    if (!created) {
+        std::cerr << "The commanded move has no modified trapezoidal profile\n";
+        return 1;
+    }
+    auto const& traj = *created;
     for (double t = 0; t <= traj.duration(); t += 0.01) {
         auto pt = traj.evaluate(t);
         std::cout << t << "," << pt.position(0) << "," << pt.velocity(0) << "," << pt.acceleration(0) << "\n";

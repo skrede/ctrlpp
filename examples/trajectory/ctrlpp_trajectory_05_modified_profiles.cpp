@@ -10,8 +10,15 @@
 int main()
 {
     // A cam move in mm over 0.5 s.
-    ctrlpp::modified_trap_trajectory<double> trap({.q0 = 0.0, .q1 = 10.0, .T = 0.5});
-    ctrlpp::modified_sin_trajectory<double> sin_prof({.q0 = 0.0, .q1 = 10.0, .T = 0.5});
+    auto const trap_created = ctrlpp::modified_trap_trajectory<double>::create({.q0 = 0.0, .q1 = 10.0, .T = 0.5});
+    auto const sin_created = ctrlpp::modified_sin_trajectory<double>::create({.q0 = 0.0, .q1 = 10.0, .T = 0.5});
+    if(!trap_created || !sin_created)
+    {
+        std::cerr << "The commanded move has no modified profile\n";
+        return 1;
+    }
+    auto const& trap = *trap_created;
+    auto const& sin_prof = *sin_created;
 
     constexpr double dt = 0.001;
     constexpr double T = 0.5;

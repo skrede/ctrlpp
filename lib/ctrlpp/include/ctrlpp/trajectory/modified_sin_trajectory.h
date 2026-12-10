@@ -3,8 +3,11 @@
 
 // @cite biagiotti2008 -- Sec. 3.8, p.124-127
 
+#include "ctrlpp/trajectory/trajectory_error.h"
 #include "ctrlpp/trajectory/trajectory_types.h"
 #include "ctrlpp/trajectory/trajectory_segment.h"
+
+#include "ctrlpp/expected.h"
 
 #include "ctrlpp/util/concepts.h"
 
@@ -19,6 +22,11 @@ namespace ctrlpp
 template <ctrlpp_floating_scalar Scalar>
 class modified_sin_trajectory
 {
+    struct unchecked_t
+    {
+        explicit unchecked_t() = default;
+    };
+
 public:
     struct config
     {
@@ -27,14 +35,19 @@ public:
         Scalar T;
     };
 
-    explicit modified_sin_trajectory(config const& cfg)
-        : m_q0{cfg.q0}
-        , m_h{std::abs(cfg.q1 - cfg.q0)}
-        , m_sigma{cfg.q1 >= cfg.q0 ? Scalar{1} : Scalar{-1}}
-        , m_T{cfg.T}
+    static ctrlpp::expected<modified_sin_trajectory, trajectory_error> create(config const& cfg)
     {
+        if(!std::isfinite(cfg.q0) || !std::isfinite(cfg.q1) || !std::isfinite(cfg.T))
+            return ctrlpp::unexpected(trajectory_error::non_finite_input);
+        if(cfg.T <= Scalar{0})
+            return ctrlpp::unexpected(trajectory_error::non_positive_duration);
+        if(!representable(std::abs(cfg.q1 - cfg.q0), Scalar{1} / cfg.T))
+            return ctrlpp::unexpected(trajectory_error::unrepresentable_duration);
+        return modified_sin_trajectory{unchecked_t{}, cfg};
     }
 
+    // The clamp is defined only because `create` rejects a negative duration: std::clamp with its lower
+    // bound above its upper bound is undefined behavior.
     // @cite biagiotti2008 -- Sec. 3.8, p.124-127
     trajectory_point<Scalar, 1> evaluate(Scalar t) const
     {
@@ -69,11 +82,33 @@ private:
     Scalar m_sigma;
     Scalar m_T;
 
-    void eval_normalized(Scalar tau, Scalar& q_norm, Scalar& v_norm, Scalar& a_norm) const
+    explicit modified_sin_trajectory(unchecked_t, config const& cfg)
+        : m_q0{cfg.q0}
+        , m_h{std::abs(cfg.q1 - cfg.q0)}
+        , m_sigma{cfg.q1 >= cfg.q0 ? Scalar{1} : Scalar{-1}}
+        , m_T{cfg.T}
+    {
+    }
+
+    // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.8, p.126
+    static Scalar amplitude()
     {
         constexpr auto pi = std::numbers::pi_v<Scalar>;
-        // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.8, p.126
-        auto const A = pi / (pi + Scalar{4});
+        return pi / (pi + Scalar{4});
+    }
+
+    // The products are formed in evaluate's order, so a finite bound keeps every sample finite.
+    static bool representable(Scalar h, Scalar inv_T)
+    {
+        constexpr auto pi = std::numbers::pi_v<Scalar>;
+        auto const v_peak = amplitude() * Scalar{4};
+        auto const a_peak = amplitude() * Scalar{4} * pi;
+        return std::isfinite(h) && std::isfinite(h * inv_T * v_peak) && std::isfinite(h * inv_T * inv_T * a_peak);
+    }
+
+    void eval_normalized(Scalar tau, Scalar& q_norm, Scalar& v_norm, Scalar& a_norm) const
+    {
+        auto const A = amplitude();
 
         if(tau < Scalar{1} / Scalar{8})
         {

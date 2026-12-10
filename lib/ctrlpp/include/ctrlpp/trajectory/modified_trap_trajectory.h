@@ -3,8 +3,11 @@
 
 // @cite biagiotti2008 -- Sec. 3.7, eq. (3.49)-(3.51), p.119-122
 
+#include "ctrlpp/trajectory/trajectory_error.h"
 #include "ctrlpp/trajectory/trajectory_types.h"
 #include "ctrlpp/trajectory/trajectory_segment.h"
+
+#include "ctrlpp/expected.h"
 
 #include "ctrlpp/util/concepts.h"
 
@@ -19,6 +22,11 @@ namespace ctrlpp
 template <ctrlpp_floating_scalar Scalar>
 class modified_trap_trajectory
 {
+    struct unchecked_t
+    {
+        explicit unchecked_t() = default;
+    };
+
 public:
     struct config
     {
@@ -27,14 +35,19 @@ public:
         Scalar T;
     };
 
-    explicit modified_trap_trajectory(config const& cfg)
-        : m_q0{cfg.q0}
-        , m_h{std::abs(cfg.q1 - cfg.q0)}
-        , m_sigma{cfg.q1 >= cfg.q0 ? Scalar{1} : Scalar{-1}}
-        , m_T{cfg.T}
+    static ctrlpp::expected<modified_trap_trajectory, trajectory_error> create(config const& cfg)
     {
+        if(!std::isfinite(cfg.q0) || !std::isfinite(cfg.q1) || !std::isfinite(cfg.T))
+            return ctrlpp::unexpected(trajectory_error::non_finite_input);
+        if(cfg.T <= Scalar{0})
+            return ctrlpp::unexpected(trajectory_error::non_positive_duration);
+        if(!representable(std::abs(cfg.q1 - cfg.q0), cfg.T))
+            return ctrlpp::unexpected(trajectory_error::unrepresentable_duration);
+        return modified_trap_trajectory{unchecked_t{}, cfg};
     }
 
+    // The clamp is defined only because `create` rejects a negative duration: std::clamp with its lower
+    // bound above its upper bound is undefined behavior.
     // @cite biagiotti2008 -- Sec. 3.7, eq. (3.49)-(3.51), p.119-122
     trajectory_point<Scalar, 1> evaluate(Scalar t) const
     {
@@ -74,6 +87,26 @@ private:
     Scalar m_h;
     Scalar m_sigma;
     Scalar m_T;
+
+    explicit modified_trap_trajectory(unchecked_t, config const& cfg)
+        : m_q0{cfg.q0}
+        , m_h{std::abs(cfg.q1 - cfg.q0)}
+        , m_sigma{cfg.q1 >= cfg.q0 ? Scalar{1} : Scalar{-1}}
+        , m_T{cfg.T}
+    {
+    }
+
+    // Each quantity is formed as eval_first_half forms it, so finite bounds keep every sample finite; an
+    // overflowing T * T would round the acceleration to zero and misplace the samples without a NaN.
+    static bool representable(Scalar h, Scalar T)
+    {
+        constexpr auto pi = std::numbers::pi_v<Scalar>;
+        auto const T_sq = T * T;
+        auto const hp = h / (Scalar{2} + pi);
+        auto const a_max = hp * Scalar{8} * pi / T_sq;
+        auto const dq_c = hp * Scalar{2} / T + a_max * (T / Scalar{4});
+        return std::isfinite(h) && std::isfinite(T_sq) && std::isfinite(a_max) && std::isfinite(dq_c + a_max * T / (Scalar{4} * pi));
+    }
 
     // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for Automatic Machines and Robots", 2008, Sec. 3.7, eq. (3.49)-(3.51), p.120-122
     void eval_first_half(Scalar t, Scalar& q, Scalar& dq, Scalar& ddq) const

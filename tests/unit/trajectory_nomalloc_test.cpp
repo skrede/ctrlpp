@@ -169,7 +169,9 @@ TEST_CASE("double_s_trajectory evaluate performs zero heap allocation",
 TEST_CASE("modified_sin_trajectory evaluate performs zero heap allocation",
           "[trajectory][modified_sin][hardening][nomalloc]")
 {
-    ctrlpp::modified_sin_trajectory<double> seg({.q0 = 0.0, .q1 = 10.0, .T = 2.0});
+    auto created = ctrlpp::modified_sin_trajectory<double>::create({.q0 = 0.0, .q1 = 10.0, .T = 2.0});
+    REQUIRE(created.has_value());
+    auto& seg = *created;
 
     seg.evaluate(0.0);
 
@@ -182,7 +184,9 @@ TEST_CASE("modified_sin_trajectory evaluate performs zero heap allocation",
 TEST_CASE("modified_trap_trajectory evaluate performs zero heap allocation",
           "[trajectory][modified_trap][hardening][nomalloc]")
 {
-    ctrlpp::modified_trap_trajectory<double> seg({.q0 = 0.0, .q1 = 10.0, .T = 2.0});
+    auto created = ctrlpp::modified_trap_trajectory<double>::create({.q0 = 0.0, .q1 = 10.0, .T = 2.0});
+    REQUIRE(created.has_value());
+    auto& seg = *created;
 
     seg.evaluate(0.0);
 
