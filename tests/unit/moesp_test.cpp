@@ -388,6 +388,7 @@ TEST_CASE("MOESP recovers noise-free systems with unequal input and output count
     {
         reduced.C = reduced.C.topRows(1).eval();
         reduced.D = reduced.D.topRows(1).eval();
+        reduced.K = reduced.K.leftCols(1).eval();
         auto const result = ctrlpp::moesp<2, 2, 1>(noise_free_response(reduced, U), U, 10);
         REQUIRE(result.has_value());
         auto const& id = result->system;
