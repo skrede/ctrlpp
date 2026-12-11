@@ -65,6 +65,25 @@ struct moesp_result
     Vector<Scalar, NX> initial_state;
 };
 
+template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY>
+struct n4sid_result
+{
+    n4sid_result()
+        : system{}
+        , singular_values{}
+        , metrics{}
+        , condition_number{}
+        , initial_state{Vector<Scalar, NX>::Zero()}
+    {
+    }
+
+    discrete_state_space<Scalar, NX, NU, NY> system;
+    Eigen::VectorX<Scalar> singular_values;
+    std::array<fit_metrics<Scalar>, NY> metrics;
+    Scalar condition_number;
+    Vector<Scalar, NX> initial_state;
+};
+
 }
 
 #endif

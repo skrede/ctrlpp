@@ -49,6 +49,7 @@ make_fuzz_target(fuzz_ukf)
 make_fuzz_target(fuzz_particle_filter)
 make_fuzz_target(fuzz_rls)
 make_fuzz_target(fuzz_moesp)
+make_fuzz_target(fuzz_n4sid)
 
 if (CTRLPP_BUILD_FUZZ_MSAN)
     make_fuzz_target_msan(fuzz_dare)

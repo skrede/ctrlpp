@@ -113,8 +113,8 @@ FALLIBLE_CALL_NAMES = (
     "create", "setup", "place_observer", "place", "lqr_gain_continuous", "lqr_gain", "partition_lqi_gain", "lqi_gain",
     "validate_biquad_design", "can_rescale_to", "rescale_to", "dare", "care", "set_params", "set_integral",
     "lqr_tv_gains", "lqr_cost", "validate_resolution_factor", "check_coefficient_resolution", "prewarped_frequency",
-    "validated_prewarp", "resolved_coefficients", "chebyshev1_section", "moesp", "moesp_singular_values", "tf2ss",
-    "ss2tf", "try_create", "make_particle_filter", "set_noise", "reset_covariance",
+    "validated_prewarp", "resolved_coefficients", "chebyshev1_section", "moesp", "moesp_singular_values", "n4sid",
+    "n4sid_singular_values", "tf2ss", "ss2tf", "try_create", "make_particle_filter", "set_noise", "reset_covariance",
 )
 
 # Each name is fallible on some surfaces and infallible on others (the online planners' update, the constant LQR
