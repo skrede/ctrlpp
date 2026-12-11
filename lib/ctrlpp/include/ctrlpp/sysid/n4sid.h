@@ -49,12 +49,14 @@ struct n4sid_config
 namespace detail
 {
 
+// Two block rows, ceil(1 / l) + 1, are the fewest that admit one state for any output count, so a record too
+// short for them is left to the sample check.
 inline std::size_t resolve_n4sid_block_rows(std::size_t block_rows, Eigen::Index samples, Eigen::Index inputs, Eigen::Index outputs)
 {
     if(block_rows != 0)
         return block_rows;
     auto const admitted = (samples + 1) / (2 * (inputs + outputs + 1));
-    return static_cast<std::size_t>(std::min(admitted, Eigen::Index{30}));
+    return static_cast<std::size_t>(std::clamp(admitted, Eigen::Index{2}, Eigen::Index{30}));
 }
 
 // min(2n, n + 10), capped by the largest i the sample count admits. The lower bound ceil(n / l) + 1 keeps
@@ -73,6 +75,10 @@ inline std::size_t resolve_n4sid_block_rows(std::size_t block_rows, Eigen::Index
 template <typename Scalar>
 expected<weighted_projection<Scalar>, sysid_error> weigh_projection(const n4sid_blocks<Scalar>& blocks, n4sid_weighting weighting)
 {
+    // Once squared norms of the LQ factor overflow, Eigen's complete orthogonal decomposition miscounts the rank
+    // and reads Householder coefficients it never set.
+    if(!std::isfinite(blocks.L.squaredNorm()))
+        return unexpected(sysid_error::model_not_identified);
     if(weighting == n4sid_weighting::cva)
         return cva_weighted(blocks);
     if(weighting == n4sid_weighting::moesp)
@@ -144,6 +150,8 @@ expected<Eigen::VectorX<typename DerivedY::Scalar>, sysid_error> n4sid_singular_
     if(!weighted)
         return unexpected(weighted.error());
     Eigen::BDCSVD<Eigen::MatrixX<Scalar>> svd(weighted->matrix);
+    if(svd.info() != Eigen::Success)
+        return unexpected(sysid_error::model_not_identified);
     return Eigen::VectorX<Scalar>{svd.singularValues()};
 }
 

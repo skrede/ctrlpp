@@ -67,6 +67,8 @@ expected<n4sid_subspace<Scalar>, sysid_error> observability_from_svd(const weigh
 {
     static constexpr auto nx = static_cast<Eigen::Index>(NX);
     Eigen::BDCSVD<Eigen::MatrixX<Scalar>> svd(weighted.matrix, Eigen::ComputeThinU);
+    if(svd.info() != Eigen::Success)
+        return unexpected(sysid_error::model_not_identified);
     auto const& sv = svd.singularValues();
 
     Scalar const cond = sv(0) / sv(nx - 1);

@@ -322,6 +322,24 @@ std::vector<std::complex<double>> sorted_poles(const Eigen::MatrixXd& A)
 
 }
 
+TEST_CASE("MOESP refuses a finite record whose LQ factor overflows before the SVD", "[moesp][refusal]")
+{
+    // Samples near 1e200 are finite, but their squared norms in the LQ factorization are not.
+    auto const sys = three_state_system();
+    Eigen::MatrixXd const U = two_input_record(400);
+    Eigen::MatrixXd const Y = 1e200 * noise_free_response(sys, U);
+    Eigen::MatrixXd const U_large = 1e200 * U;
+    REQUIRE(Y.allFinite());
+    REQUIRE(U_large.allFinite());
+
+    auto const sv = ctrlpp::moesp_singular_values(Y, U_large, 10);
+    REQUIRE_FALSE(sv.has_value());
+    CHECK(sv.error() == ctrlpp::sysid_error::model_not_identified);
+    auto const model = ctrlpp::moesp<3, 2, 2>(Y, U_large, 10);
+    REQUIRE_FALSE(model.has_value());
+    CHECK(model.error() == ctrlpp::sysid_error::model_not_identified);
+}
+
 TEST_CASE("MOESP recovers a noise-free three-state, two-input, two-output system", "[moesp][mimo]")
 {
     auto const truth = three_state_system();

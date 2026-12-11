@@ -55,6 +55,8 @@ if (CTRLPP_BUILD_FUZZ_MSAN)
     make_fuzz_target_msan(fuzz_dare)
     make_fuzz_target_msan(fuzz_kalman)
     make_fuzz_target_msan(fuzz_pid)
+    make_fuzz_target_msan(fuzz_moesp)
+    make_fuzz_target_msan(fuzz_n4sid)
 endif ()
 
 if (CTRLPP_BUILD_OSQP)

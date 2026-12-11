@@ -45,6 +45,8 @@ expected<moesp_subspace<Scalar>, sysid_error> moesp_observability(const Eigen::M
 {
     static constexpr auto nx = static_cast<Eigen::Index>(NX);
     Eigen::BDCSVD<Eigen::MatrixX<Scalar>> svd(O_i, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    if(svd.info() != Eigen::Success)
+        return unexpected(sysid_error::model_not_identified);
     auto const& sv = svd.singularValues();
     auto const& U_svd = svd.matrixU();
 
@@ -111,6 +113,8 @@ expected<Eigen::VectorX<typename Derived1::Scalar>, sysid_error> moesp_singular_
 
     auto const projection = detail::moesp_projection(Y, U, static_cast<Eigen::Index>(i));
     Eigen::BDCSVD<Eigen::MatrixX<Scalar>> svd(projection.O_i, Eigen::ComputeThinU | Eigen::ComputeThinV);
+    if(svd.info() != Eigen::Success)
+        return unexpected(sysid_error::model_not_identified);
     return Eigen::VectorX<Scalar>{svd.singularValues()};
 }
 

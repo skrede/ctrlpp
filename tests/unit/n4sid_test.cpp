@@ -280,16 +280,28 @@ TEST_CASE("n4sid singular values default to the most block rows the record admit
     }
 }
 
-TEST_CASE("n4sid singular values refuse a record too short for two default block rows", "[n4sid][refusal]")
+TEST_CASE("n4sid singular values report too few samples for a record too short for two default block rows", "[n4sid][refusal]")
 {
-    for(Eigen::Index const samples : {3, 9})
+    // m = l = 2 and i = 2 need N + 1 >= 2i + 2(m + l)i = 20; n4sid at order one floors its default at the same two.
+    for(Eigen::Index const samples : {3, 9, 18})
     {
         Eigen::MatrixXd const U = two_input_record(samples);
-        auto const sv = ctrlpp::n4sid_singular_values(probe_response(U, 0.2), U);
-        REQUIRE_FALSE(sv.has_value());
+        Eigen::MatrixXd const Y = probe_response(U, 0.2);
         CAPTURE(samples);
-        CHECK(sv.error() == ctrlpp::sysid_error::block_rows_below_order);
+        auto const sv = ctrlpp::n4sid_singular_values(Y, U);
+        REQUIRE_FALSE(sv.has_value());
+        CHECK(sv.error() == ctrlpp::sysid_error::too_few_samples);
+        CHECK(refusal<1>(Y, U, 0) == ctrlpp::sysid_error::too_few_samples);
+
+        auto const explicit_rows = ctrlpp::n4sid_singular_values(Y, U, {.block_rows = 1});
+        REQUIRE_FALSE(explicit_rows.has_value());
+        CHECK(explicit_rows.error() == ctrlpp::sysid_error::block_rows_below_order);
     }
+
+    Eigen::MatrixXd const U = two_input_record(19);
+    auto const sv = ctrlpp::n4sid_singular_values(probe_response(U, 0.2), U);
+    REQUIRE(sv.has_value());
+    CHECK(sv->size() == 4);
 }
 
 TEST_CASE("The MOESP weighting gives the MOESP singular values", "[n4sid]")
@@ -845,6 +857,40 @@ TEST_CASE("n4sid refuses a model whose simulation over the record overflows", "[
     auto const x0 = ctrlpp::detail::fit_initial_state(unstable, record, record);
     REQUIRE_FALSE(x0.has_value());
     CHECK(x0.error() == ctrlpp::sysid_error::model_not_identified);
+}
+
+TEST_CASE("n4sid refuses a finite record whose LQ factor overflows", "[n4sid][refusal]")
+{
+    // Samples near 1e200 are finite, but their squared norms in the LQ factorization are not.
+    Eigen::MatrixXd const U = two_input_record(400);
+    Eigen::MatrixXd const Y = 1e200 * probe_response(U, 0.2);
+    Eigen::MatrixXd const U_large = 1e200 * U;
+    REQUIRE(Y.allFinite());
+    REQUIRE(U_large.allFinite());
+    for(auto const weighting : {ctrlpp::n4sid_weighting::n4sid, ctrlpp::n4sid_weighting::moesp, ctrlpp::n4sid_weighting::cva})
+    {
+        CAPTURE(static_cast<int>(weighting));
+        auto const sv = ctrlpp::n4sid_singular_values(Y, U_large, weighted(weighting));
+        REQUIRE_FALSE(sv.has_value());
+        CHECK(sv.error() == ctrlpp::sysid_error::model_not_identified);
+        auto const model = ctrlpp::n4sid<3, 2, 2>(Y, U_large, weighted(weighting));
+        REQUIRE_FALSE(model.has_value());
+        CHECK(model.error() == ctrlpp::sysid_error::model_not_identified);
+    }
+}
+
+TEST_CASE("n4sid refuses a finite record whose weighted projection is not finite", "[n4sid][refusal]")
+{
+    // At 1e-160 the LQ factor is finite, but the oblique projection computed from it is NaN.
+    Eigen::MatrixXd const U = two_input_record(400);
+    Eigen::MatrixXd const Y = 1e-160 * probe_response(U, 0.2);
+    Eigen::MatrixXd const U_small = 1e-160 * U;
+    auto const sv = ctrlpp::n4sid_singular_values(Y, U_small, weighted(ctrlpp::n4sid_weighting::n4sid));
+    REQUIRE_FALSE(sv.has_value());
+    CHECK(sv.error() == ctrlpp::sysid_error::model_not_identified);
+    auto const model = ctrlpp::n4sid<3, 2, 2>(Y, U_small, weighted(ctrlpp::n4sid_weighting::n4sid));
+    REQUIRE_FALSE(model.has_value());
+    CHECK(model.error() == ctrlpp::sysid_error::model_not_identified);
 }
 
 TEST_CASE("n4sid refuses an order the weighted projection does not support", "[n4sid][refusal]")
