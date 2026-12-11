@@ -77,14 +77,39 @@ expected<n4sid_subspace<Scalar>, sysid_error> observability_from_svd(const weigh
     return n4sid_subspace<Scalar>{cond, std::move(gamma), sv};
 }
 
+// [Q S; S^T R] of Fig. 6.1 step 6, p. 169: the residual of the A and C fit, before Gamma is recomputed.
+// output_power is tr(Y_(i|i) Y_(i|i)^T), the output's mean square over the window.
+template <typename Scalar, std::size_t NX, std::size_t NY>
+struct residual_covariance
+{
+    Matrix<Scalar, NX, NX> Q;
+    Matrix<Scalar, NX, NY> S;
+    Matrix<Scalar, NY, NY> R;
+    Scalar output_power;
+};
+
 template <typename Scalar, std::size_t NX, std::size_t NY>
 struct n4sid_state
 {
     Matrix<Scalar, NX, NX> A;
     Matrix<Scalar, NY, NX> C;
-    // [Q S; S^T R] of Fig. 6.1 step 6, p. 169: the residual of the A and C fit, before Gamma is recomputed.
-    Eigen::MatrixX<Scalar> residual_covariance;
+    residual_covariance<Scalar, NX, NY> covariance;
 };
+
+template <std::size_t NX, std::size_t NY, typename Scalar>
+residual_covariance<Scalar, NX, NY> split_residual_covariance(const Eigen::MatrixX<Scalar>& residual, const Eigen::MatrixX<Scalar>& Y_ii)
+{
+    static constexpr auto nx = static_cast<Eigen::Index>(NX);
+    static constexpr auto ny = static_cast<Eigen::Index>(NY);
+    Eigen::MatrixX<Scalar> const covariance = residual * residual.transpose();
+
+    residual_covariance<Scalar, NX, NY> blocks;
+    blocks.Q = covariance.topLeftCorner(nx, nx);
+    blocks.S = covariance.topRightCorner(nx, ny);
+    blocks.R = covariance.bottomRightCorner(ny, ny);
+    blocks.output_power = Y_ii.squaredNorm();
+    return blocks;
+}
 
 // @cite vanoverscheedemoor1996 -- Fig. 4.8 step 5, p. 131 and Fig. 6.1 step 4, p. 169 (A and C as the first n
 // columns of S = T_l T_r^+)
@@ -104,7 +129,7 @@ n4sid_state<Scalar, NX, NY> fit_state_matrices(const n4sid_regressors<Scalar>& r
     n4sid_state<Scalar, NX, NY> state;
     state.A = S.topLeftCorner(nx, nx);
     state.C = S.block(nx, 0, ny, nx);
-    state.residual_covariance = residual * residual.transpose();
+    state.covariance = split_residual_covariance<NX, NY>(residual, regressors.Y_ii);
     return state;
 }
 

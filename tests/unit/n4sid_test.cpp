@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <complex>
 #include <cstddef>
 #include <cstdint>
@@ -140,7 +141,10 @@ Eigen::VectorXd residual_covariance(const Eigen::MatrixXd& Y, const Eigen::Matri
     auto const subspace = ctrlpp::detail::observability_from_svd<3>(*weighted);
     REQUIRE(subspace.has_value());
     auto const regressors = ctrlpp::detail::split_regressors(blocks, static_cast<Eigen::Index>(NY));
-    return ctrlpp::detail::fit_state_matrices<3, NY>(regressors, subspace->gamma).residual_covariance.reshaped();
+    auto const cov = ctrlpp::detail::fit_state_matrices<3, NY>(regressors, subspace->gamma).covariance;
+    Eigen::MatrixXd qsr(3 + NY, 3 + NY);
+    qsr << cov.Q, cov.S, cov.S.transpose(), cov.R;
+    return qsr.reshaped();
 }
 
 // Q and S hold in the state basis, which the reference shares up to the sign of each singular vector, so the
@@ -852,4 +856,255 @@ TEST_CASE("n4sid refuses an order the weighted projection does not support", "[n
     REQUIRE_FALSE(subspace.has_value());
     CHECK(subspace.error() == ctrlpp::sysid_error::model_not_identified);
     CHECK(ctrlpp::detail::observability_from_svd<1>(ctrlpp::detail::unit_weighted(rank_one)).has_value());
+}
+
+namespace
+{
+
+// The fast-predictor system x(k+1) = A x + B u + K e, y = C x + D u + e with Re = 0.25, i = 8.
+innovation_system fast_predictor_system()
+{
+    innovation_system sys{Eigen::MatrixXd(2, 2), Eigen::MatrixXd(2, 1), Eigen::MatrixXd(1, 2), Eigen::MatrixXd(1, 1), Eigen::MatrixXd(2, 1)};
+    sys.A << 0.7, 0.2, -0.1, 0.5;
+    sys.B << 1.0, 0.5;
+    sys.C << 1.0, 0.0;
+    sys.D << 0.3;
+    sys.K << 0.5, 0.1;
+    return sys;
+}
+
+// The noise Markov parameters CK and CAK, column-major, and the innovation covariance, column-major.
+template <std::size_t NY>
+struct noise_reference
+{
+    ctrlpp::n4sid_weighting weighting;
+    std::array<double, 2 * NY * NY> noise_markov;
+    std::array<double, NY * NY> innovation_covariance;
+};
+
+template <std::size_t NX, std::size_t NY>
+void check_positive_definite(const ctrlpp::innovation_model<double, NX, NY>& model)
+{
+    auto const& Re = model.innovation_covariance;
+    CAPTURE(Re);
+    CHECK(Re == Re.transpose());
+    CHECK(Eigen::SelfAdjointEigenSolver<Eigen::MatrixXd>(Eigen::MatrixXd(Re)).eigenvalues().minCoeff() > 0.0);
+}
+
+template <std::size_t NU, std::size_t NY>
+void check_noise_model(const ctrlpp::n4sid_result<double, 3, NU, NY>& result, const noise_reference<NY>& ref)
+{
+    REQUIRE(result.noise_model.has_value());
+    auto const& model = *result.noise_model;
+    check_positive_definite(model);
+    auto const& sys = result.system;
+    Eigen::VectorXd const markov = markov_parameters(sys.A, model.K, sys.C, Eigen::MatrixXd::Identity(NY, NY), 3).reshaped().tail(2 * NY * NY);
+    Eigen::VectorXd const Re = model.innovation_covariance.reshaped();
+    CAPTURE(static_cast<int>(ref.weighting), markov, Re);
+    for(Eigen::Index k = 0; k < markov.size(); ++k)
+        CHECK(std::abs(markov(k) - ref.noise_markov[static_cast<std::size_t>(k)]) <= 1e-10);
+    for(Eigen::Index k = 0; k < Re.size(); ++k)
+        CHECK(std::abs(Re(k) - ref.innovation_covariance[static_cast<std::size_t>(k)]) <= 1e-10);
+}
+
+template <std::size_t NX, std::size_t NY>
+ctrlpp::detail::residual_covariance<double, NX, NY> unit_covariance(double output_power)
+{
+    ctrlpp::detail::residual_covariance<double, NX, NY> cov;
+    cov.Q = Eigen::Matrix<double, int(NX), int(NX)>::Identity();
+    cov.S = Eigen::Matrix<double, int(NX), int(NY)>::Zero();
+    cov.R = Eigen::Matrix<double, int(NY), int(NY)>::Identity();
+    cov.output_power = output_power;
+    return cov;
+}
+
+}
+
+TEST_CASE("n4sid returns the forward innovation model of a fast-predictor record", "[n4sid][noise]")
+{
+    // One realization at N = 16000; the bounds are about three times the error the reference implementation shows.
+    auto const truth = fast_predictor_system();
+    Eigen::MatrixXd const U = std::sqrt(12.0) * ctrlpp::test::lcg(7933, 16000);
+    Eigen::MatrixXd const E = std::sqrt(3.0) * ctrlpp::test::lcg(101, 16000);
+    auto const result = ctrlpp::n4sid<2>(ctrlpp::test::simulate_innovation(truth.A, truth.B, truth.C, truth.D, truth.K, U, E), U, {.block_rows = 8});
+    REQUIRE(result.has_value());
+    REQUIRE(result->noise_model.has_value());
+    auto const& sys = result->system;
+    auto const& model = *result->noise_model;
+
+    // K in the true state basis: x_true = O_true^-1 O x over the first two observability rows.
+    Eigen::Matrix2d O_true;
+    O_true << truth.C, truth.C * truth.A;
+    Eigen::Vector2d const OK{(sys.C * model.K)(0), (sys.C * sys.A * model.K)(0)};
+    Eigen::Vector2d const K = O_true.inverse() * OK;
+    CAPTURE(K, model.innovation_covariance);
+    CHECK((K - truth.K).cwiseAbs().maxCoeff() <= 0.05);
+    CHECK(std::abs(model.innovation_covariance(0, 0) - 0.25) <= 0.01);
+}
+
+TEST_CASE("Each weighting reproduces the reference noise model of the noisy record", "[n4sid][noise]")
+{
+    // From a separate implementation of the same algorithm, solving the filter Riccati equation directly.
+    std::array<noise_reference<2>, 3> const references{{
+            {ctrlpp::n4sid_weighting::n4sid,
+                    {0.31004289087632619, 0.041054420717746974, -0.0035045349426105002, 0.40886246486427791, 0.25652947662562425, 0.018796781446353644, -0.0025453488291527267,
+                            0.20456697195683499},
+                    {0.0033764204933009411, 6.7447838845633505e-05, 6.7447838845633505e-05, 0.0033740851015981285}},
+            {ctrlpp::n4sid_weighting::moesp,
+                    {0.31004344899890973, 0.04105616307408709, -0.0035123354343396078, 0.40885912327059709, 0.25653158895148054, 0.018797861101989524, -0.0025494506414697176,
+                            0.20456523795845091},
+                    {0.0033764123931205171, 6.7448161083575984e-05, 6.7448161083575984e-05, 0.0033740826349331794}},
+            {ctrlpp::n4sid_weighting::cva,
+                    {0.31000242414151963, 0.041050364752391162, -0.0034307178607396009, 0.40888551975061649, 0.25652522927074911, 0.018794631569258011, -0.0025285665004822887,
+                            0.20457854954370291},
+                    {0.0033762808928835312, 6.741147364824497e-05, 6.741147364824497e-05, 0.0033740263163588428}},
+    }};
+    Eigen::MatrixXd const U = two_input_record(2000);
+    Eigen::MatrixXd const Y = probe_response(U, 0.2);
+    for(auto const& ref : references)
+    {
+        auto const result = ctrlpp::n4sid<3, 2, 2>(Y, U, weighted(ref.weighting));
+        REQUIRE(result.has_value());
+        check_noise_model(*result, ref);
+    }
+}
+
+TEST_CASE("n4sid returns the reference noise model of records whose input count differs from the output count", "[n4sid][noise]")
+{
+    Eigen::MatrixXd const u1 = ctrlpp::test::lcg(7, 2000);
+    auto const two_outputs = ctrlpp::n4sid<3, 1, 2>(two_output_response(u1), u1, {.block_rows = 10});
+    REQUIRE(two_outputs.has_value());
+    check_noise_model(*two_outputs,
+            noise_reference<2>{ctrlpp::n4sid_weighting::n4sid,
+                    {0.31143972147750848, 0.045176655048177125, -0.008651855941265732, 0.41122808508857889, 0.25586401172815343, 0.020382326141203347, -0.0053961121190616631,
+                            0.20636181060862238},
+                    {0.0033769741937593515, 5.1630801647407437e-05, 5.1630801647407437e-05, 0.0033714418030376969}});
+
+    Eigen::MatrixXd const U = two_input_record(2000);
+    auto const one_output = ctrlpp::n4sid<3, 2, 1>(one_output_response(U), U, {.block_rows = 8});
+    REQUIRE(one_output.has_value());
+    check_noise_model(*one_output, noise_reference<1>{ctrlpp::n4sid_weighting::n4sid, {0.71217305712829659, 0.49413730897557673}, {0.0034731505735695434}});
+}
+
+TEST_CASE("n4sid keeps the system and leaves the noise model empty on noise-free records", "[n4sid][noise]")
+{
+    // The residual's output block is rounding on these records, at most 1e-30 of the output's mean square.
+    Eigen::MatrixXd const U = two_input_record(2000);
+    Eigen::MatrixXd const Y = probe_response(U, 0.0);
+    for(auto const weighting : {ctrlpp::n4sid_weighting::n4sid, ctrlpp::n4sid_weighting::moesp})
+    {
+        auto const result = ctrlpp::n4sid<3, 2, 2>(Y, U, weighted(weighting));
+        REQUIRE(result.has_value());
+        CAPTURE(static_cast<int>(weighting));
+        check_recovers(*result, probe_system(), 1e-10);
+        CHECK_FALSE(result->noise_model.has_value());
+    }
+    auto const scaled = ctrlpp::n4sid<3, 2, 2>(Eigen::MatrixXd(1e6 * Y), U, weighted(ctrlpp::n4sid_weighting::n4sid));
+    REQUIRE(scaled.has_value());
+    CHECK_FALSE(scaled->noise_model.has_value());
+}
+
+TEST_CASE("The noise model of a noisy record does not depend on the output scale", "[n4sid][noise]")
+{
+    // A judgment against an absolute threshold would empty the noise model of the record scaled by 1e-6.
+    Eigen::MatrixXd const U = two_input_record(2000);
+    Eigen::MatrixXd const Y = probe_response(U, 0.2);
+    Eigen::MatrixXd const I = Eigen::MatrixXd::Identity(2, 2);
+    for(auto const weighting : {ctrlpp::n4sid_weighting::n4sid, ctrlpp::n4sid_weighting::moesp, ctrlpp::n4sid_weighting::cva})
+    {
+        auto const reference = ctrlpp::n4sid<3, 2, 2>(Y, U, weighted(weighting));
+        auto const scaled = ctrlpp::n4sid<3, 2, 2>(Eigen::MatrixXd(1e-6 * Y), U, weighted(weighting));
+        REQUIRE(reference.has_value());
+        REQUIRE(reference->noise_model.has_value());
+        REQUIRE(scaled.has_value());
+        CAPTURE(static_cast<int>(weighting));
+        REQUIRE(scaled->noise_model.has_value());
+        auto const& ref = *reference;
+        auto const& s = *scaled;
+        check_positive_definite(*s.noise_model);
+        Eigen::MatrixXd const expected = markov_parameters(ref.system.A, ref.noise_model->K, ref.system.C, I, 7);
+        CHECK((markov_parameters(s.system.A, s.noise_model->K, s.system.C, I, 7) - expected).cwiseAbs().maxCoeff() <= 1e-8);
+        Eigen::Matrix2d const expected_Re = 1e-12 * ref.noise_model->innovation_covariance;
+        CHECK((s.noise_model->innovation_covariance - expected_Re).norm() <= 1e-8 * expected_Re.norm());
+    }
+}
+
+TEST_CASE("The residual covariance splits at the state order and carries the output's mean square", "[n4sid][noise]")
+{
+    Eigen::MatrixXd residual(3, 4);
+    residual << 1.0, 0.0, 2.0, 0.0, 0.0, 1.0, 0.0, 1.0, 3.0, 0.0, 0.0, 4.0;
+    Eigen::MatrixXd const Y_ii = Eigen::RowVector4d{3.0, 0.0, 4.0, 0.0};
+    auto const cov = ctrlpp::detail::split_residual_covariance<2, 1>(residual, Y_ii);
+    CHECK(cov.Q == Eigen::Matrix2d{{5.0, 0.0}, {0.0, 2.0}});
+    CHECK(cov.S == Eigen::Vector2d{3.0, 4.0});
+    CHECK(cov.R(0, 0) == 25.0);
+    CHECK(cov.output_power == 25.0);
+}
+
+TEST_CASE("The output residual covariance is judged singular against the output's mean square", "[n4sid][noise]")
+{
+    Eigen::Matrix2d const A{{0.5, 0.0}, {0.0, 0.3}};
+    Eigen::RowVector2d const C{1.0, 0.0};
+    double const eps = std::numeric_limits<double>::epsilon();
+
+    // R = 1 is well conditioned on its own scale, but it is 1e-16 of the output's mean square, below 1 * eps.
+    CHECK_FALSE(ctrlpp::detail::identify_noise_model<double, 2, 1>(A, C, unit_covariance<2, 1>(1e16)).has_value());
+    CHECK(ctrlpp::detail::identify_noise_model<double, 2, 1>(A, C, unit_covariance<2, 1>(1.0)).has_value());
+
+    // Two outputs: the threshold is 2 eps times the output's mean square.
+    Eigen::Matrix2d const I = Eigen::Matrix2d::Identity();
+    CHECK_FALSE(ctrlpp::detail::identify_noise_model<double, 2, 2>(A, I, unit_covariance<2, 2>(1.0 / (1.5 * eps))).has_value());
+    CHECK(ctrlpp::detail::identify_noise_model<double, 2, 2>(A, I, unit_covariance<2, 2>(1.0 / (2.5 * eps))).has_value());
+
+    // The smallest eigenvalue decides: one output's variance is 1e-18 of the mean square, the other's is not, and R is
+    // well enough conditioned on its own scale for the Riccati equation to solve.
+    auto one_output_silent = unit_covariance<2, 2>(1e8);
+    one_output_silent.R(1, 1) = 1e-10;
+    CHECK_FALSE(ctrlpp::detail::identify_noise_model<double, 2, 2>(A, I, one_output_silent).has_value());
+    one_output_silent.output_power = 1.0;
+    CHECK(ctrlpp::detail::identify_noise_model<double, 2, 2>(A, I, one_output_silent).has_value());
+}
+
+TEST_CASE("The noise model is empty when the filter Riccati equation has no solution", "[n4sid][noise]")
+{
+    // A singular A passes the emptiness test (ratio 0.5); with S = 0 the dual Riccati equation's reduced A is A^T itself.
+    Eigen::Matrix2d const A{{0.0, 0.0}, {1.0, 0.5}};
+    Eigen::RowVector2d const C{1.0, 0.0};
+    auto const cov = unit_covariance<2, 1>(2.0);
+    auto const direct = ctrlpp::dare<double, 2, 1>(A.transpose(), C.transpose(), cov.Q, cov.R, cov.S);
+    REQUIRE_FALSE(direct.has_value());
+    CHECK(direct.error() == ctrlpp::dare_error::singular_a);
+    CHECK_FALSE(ctrlpp::detail::identify_noise_model<double, 2, 1>(A, C, cov).has_value());
+}
+
+TEST_CASE("The noise model is empty, never non-finite, on a non-finite residual covariance", "[n4sid][noise]")
+{
+    Eigen::Matrix2d const A{{0.5, 0.0}, {0.0, 0.3}};
+    Eigen::RowVector2d const C{1.0, 0.0};
+    double const nan = std::numeric_limits<double>::quiet_NaN();
+    double const inf = std::numeric_limits<double>::infinity();
+
+    auto R = unit_covariance<2, 1>(1.0);
+    R.R(0, 0) = nan;
+    auto Q = unit_covariance<2, 1>(1.0);
+    Q.Q(1, 1) = inf;
+    auto S = unit_covariance<2, 1>(1.0);
+    S.S(0, 0) = nan;
+    for(auto const& cov : {R, Q, S, unit_covariance<2, 1>(inf), unit_covariance<2, 1>(nan)})
+        CHECK_FALSE(ctrlpp::detail::identify_noise_model<double, 2, 1>(A, C, cov).has_value());
+}
+
+TEST_CASE("The noise model is empty when the innovation covariance overflows though the Riccati equation is solved", "[n4sid][noise]")
+{
+    // dare solves at an equilibrated scale and accepts a solution whose gain operand R + C P C^T overflows at the
+    // caller's scale.
+    Eigen::Matrix<double, 1, 1> const A{0.5}, C{1e5};
+    auto cov = unit_covariance<1, 1>(1.0);
+    cov.Q(0, 0) = 1e300;
+    cov.R(0, 0) = 1e300;
+    auto const direct = ctrlpp::dare<double, 1, 1>(A, C, cov.Q, cov.R, cov.S);
+    REQUIRE(direct.has_value());
+    CHECK(direct->K.allFinite());
+    CHECK_FALSE((C * direct->P * C.transpose() + cov.R).allFinite());
+    CHECK_FALSE(ctrlpp::detail::identify_noise_model<double, 1, 1>(A, C, cov).has_value());
 }

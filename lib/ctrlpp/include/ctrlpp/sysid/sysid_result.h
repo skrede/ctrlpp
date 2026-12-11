@@ -10,6 +10,7 @@
 #include <Eigen/Dense>
 
 #include <array>
+#include <optional>
 
 namespace ctrlpp
 {
@@ -65,6 +66,20 @@ struct moesp_result
     Vector<Scalar, NX> initial_state;
 };
 
+// x(k+1) = A x(k) + B u(k) + K e(k), y(k) = C x(k) + D u(k) + e(k), with E[e e^T] the innovation covariance.
+template <typename Scalar, std::size_t NX, std::size_t NY>
+struct innovation_model
+{
+    innovation_model()
+        : K{Matrix<Scalar, NX, NY>::Zero()}
+        , innovation_covariance{Matrix<Scalar, NY, NY>::Zero()}
+    {
+    }
+
+    Matrix<Scalar, NX, NY> K;
+    Matrix<Scalar, NY, NY> innovation_covariance;
+};
+
 template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY>
 struct n4sid_result
 {
@@ -74,6 +89,7 @@ struct n4sid_result
         , metrics{}
         , condition_number{}
         , initial_state{Vector<Scalar, NX>::Zero()}
+        , noise_model{}
     {
     }
 
@@ -82,6 +98,7 @@ struct n4sid_result
     std::array<fit_metrics<Scalar>, NY> metrics;
     Scalar condition_number;
     Vector<Scalar, NX> initial_state;
+    std::optional<innovation_model<Scalar, NX, NY>> noise_model;
 };
 
 }

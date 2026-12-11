@@ -13,6 +13,7 @@
 #include "ctrlpp/sysid/detail/subspace_record.h"
 #include "ctrlpp/sysid/detail/n4sid_projection.h"
 #include "ctrlpp/sysid/detail/subspace_metrics.h"
+#include "ctrlpp/sysid/detail/n4sid_noise_model.h"
 
 #include "ctrlpp/types.h"
 #include "ctrlpp/expected.h"
@@ -98,7 +99,7 @@ n4sid_result<Scalar, NX, NU, NY> assemble_n4sid_result(
     return result;
 }
 
-// @cite vanoverscheedemoor1996 -- Sec. 4.4.4, Fig. 4.8, p. 131 (the robust combined algorithm, deterministic part)
+// @cite vanoverscheedemoor1996 -- Sec. 4.4.4, Fig. 4.8, p. 131 (the robust combined algorithm)
 template <std::size_t NX, std::size_t NU, std::size_t NY, typename Scalar, typename DerivedY, typename DerivedU>
 expected<n4sid_result<Scalar, NX, NU, NY>, sysid_error> n4sid_system(
         n4sid_subspace<Scalar> subspace, const n4sid_blocks<Scalar>& blocks, const Eigen::MatrixBase<DerivedY>& Y, const Eigen::MatrixBase<DerivedU>& U)
@@ -118,7 +119,9 @@ expected<n4sid_result<Scalar, NX, NU, NY>, sysid_error> n4sid_system(
     auto const metrics = per_output_metrics<Scalar, NY>(Y, simulate_from_initial_state(sys, *x0, U));
     if(!all_finite(metrics))
         return unexpected(sysid_error::model_not_identified);
-    return assemble_n4sid_result(sys, std::move(subspace), metrics, *x0);
+    auto result = assemble_n4sid_result(sys, std::move(subspace), metrics, *x0);
+    result.noise_model = identify_noise_model(state.A, state.C, state.covariance);
+    return result;
 }
 
 }
