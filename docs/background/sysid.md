@@ -11,9 +11,10 @@ unavailable, too complex, or insufficiently accurate. It provides a
 data-driven alternative that can capture the actual behavior of physical
 systems including unmodeled dynamics and nonlinearities.
 
-The methods ctrlpp ships identify linear time-invariant models of
-single-input single-output systems at orders the caller chooses: batch and
-recursive ARX, recursive least squares, and PO-MOESP subspace identification.
+The methods ctrlpp ships identify linear time-invariant models at orders the
+caller chooses: batch and recursive ARX and recursive least squares on
+single-input single-output data, and PO-MOESP and N4SID subspace
+identification on multi-input multi-output records.
 
 ## The Identification Problem
 
@@ -117,49 +118,163 @@ instability [1, Sec. 11.7, pp. 383--384]. ctrlpp bounds it by rescaling, not
 resetting: when the trace of $P_t$ exceeds $n_p$ times `cov_upper_bound`, with
 $n_p$ the parameter count, $P_t$ is scaled down to that trace.
 
-## Subspace Identification (MOESP)
+## Subspace Identification
 
 Subspace identification estimates a state-space model $(A, B, C, D)$ directly
 from input-output data, without first choosing an input-output model
-structure. ctrlpp's `moesp` implements the PO-MOESP algorithm [3, Ch. 9] for
-single-input single-output records, at an order $n$ the caller passes as `NX`:
+structure. ctrlpp ships two subspace routines, both for records with $m$
+inputs and $l$ outputs, at an order $n$ the caller passes as `NX`: `moesp`
+implements the PO-MOESP algorithm [3, Sec. 9.6.1, pp. 326--329], and `n4sid`
+the combined deterministic-stochastic algorithm of van Overschee and De Moor
+[4, Sec. 4.4.4, Fig. 4.8, p. 131], which also identifies a noise model.
 
 ### Block Hankel Matrices
 
-1. Construct block Hankel matrices from the data. For output sequence
-   $\{y_0, y_1, \ldots\}$ with block row dimension $i$:
+Both start from block Hankel matrices of the data. For the output sequence
+$\{y_0, y_1, \ldots\}$, with $y_k \in \mathbb{R}^l$, $i$ block rows and
+$j = N - 2i + 1$ columns:
 
 $$
-Y = \begin{bmatrix} y_0 & y_1 & \cdots & y_{j-1} \\ y_1 & y_2 & \cdots & y_j \\ \vdots & \vdots & \ddots & \vdots \\ y_{i-1} & y_i & \cdots & y_{i+j-2} \end{bmatrix}
+Y_p = \begin{bmatrix} y_0 & y_1 & \cdots & y_{j-1} \\ y_1 & y_2 & \cdots & y_j \\ \vdots & \vdots & \ddots & \vdots \\ y_{i-1} & y_i & \cdots & y_{i+j-2} \end{bmatrix},
+\qquad
+Y_f = \begin{bmatrix} y_i & y_{i+1} & \cdots & y_{i+j-1} \\ \vdots & \vdots & \ddots & \vdots \\ y_{2i-1} & y_{2i} & \cdots & y_{2i+j-2} \end{bmatrix}
 $$
 
-### Observability Matrix Estimation
+$U_p$ and $U_f$ are built the same way from the inputs, and
+$W_p = [U_p; Y_p]$ holds the past data. The stacked matrix
+$[U_f; W_p; Y_f]$ is reduced by an LQ factorization, so every projection
+below is formed from its small triangular factor
+$L = [L_{11}\ 0\ 0;\ L_{21}\ L_{22}\ 0;\ L_{31}\ L_{32}\ L_{33}]$
+rather than from the data [4, eq. (4.40), p. 113; Sec. 6.1.1, p. 162].
+The block $L_{32}$ is the part of the future outputs orthogonal to the
+future inputs that is correlated with the past data.
 
-2. Stack the past and future input and output Hankel matrices as
-   $[U_f; U_p; Y_p; Y_f]$ and compute its LQ factorization. The block $L_{32}$
-   is the part of the future outputs orthogonal to the future inputs,
-   correlated with the past inputs and outputs, which serve as instrumental
-   variables. Its singular value decomposition (SVD) estimates the column
-   space of the extended observability matrix
-   $\mathcal{O}_i = [C^\top, (CA)^\top, \ldots, (CA^{i-1})^\top]^\top$
-   [3, Sec. 9.6]. A gap in the singular value spectrum indicates the order;
-   ctrlpp returns the spectrum (`moesp_singular_values`, and
-   `singular_values` on the result) and keeps the leading $n$ directions for
-   the $n$ it was given, without choosing the order itself.
+### MOESP
 
-### State-Space Extraction
+`moesp` takes the singular value decomposition (SVD) of $L_{32}$. Its leading
+$n$ left singular vectors, scaled by the square roots of their singular
+values, estimate the extended observability matrix
+$\Gamma_i = [C^\top, (CA)^\top, \ldots, (CA^{i-1})^\top]^\top$ up to a
+similarity transform [3, Sec. 9.6.1, pp. 326--329; Sec. 9.2.2, p. 299]. A gap
+in the singular value spectrum indicates the order; ctrlpp returns the
+spectrum (`moesp_singular_values`, and `singular_values` on the result) and
+keeps the leading $n$ directions for the $n$ it was given, without choosing
+the order itself.
 
-3. Extract $(A, B, C, D)$ from the identified subspace using least-squares.
-   The matrices are unique up to a similarity transformation
-   [3, Sec. 9.2.2, pp. 298--299; Sec. 9.2.4.3, pp. 306--307; Sec. 9.6.1, p. 329].
-   ctrlpp takes $C$ as the first block row of the estimated
-   $\mathcal{O}_i$, solves the shift relation for $A$, and then fits $B$,
-   $D$ and the initial state $x_0$ in one least-squares problem, so the record
-   need not start at rest.
+$C$ is the first block row of the estimated $\Gamma_i$, its first $l$ rows.
+$A$ solves the shift relation between $\Gamma_i$ without its last block row
+and $\Gamma_i$ without its first, by least squares
+[3, Sec. 9.2.2, eq. (9.10), p. 299]. $B$, $D$ and the initial state $x_0$
+then solve one least-squares problem over the whole record
+[3, Sec. 9.2.4.3, eqs. (9.23)--(9.25), pp. 306--307], so the record need not
+start at rest. The matrices are unique up to a similarity transformation.
 
-The PO-MOESP algorithm itself extends to multi-input multi-output systems;
-ctrlpp's implementation does not, and refuses a record with more than one
-row.
+### N4SID
+
+`n4sid` identifies the combined model in forward innovation form
+
+$$
+x_{k+1} = A x_k + B u_k + K e_k, \qquad y_k = C x_k + D u_k + e_k,
+\qquad \mathrm{E}[e_k e_k^\top] = R_e
+$$
+
+with $K$ the steady-state Kalman gain and $R_e$ the innovation covariance
+[4, Sec. 3.1.2, pp. 60--63].
+
+**The oblique projection.** The central quantity is the oblique projection
+of the future outputs onto the past data along the future inputs,
+$\mathcal{O}_i = Y_f /_{U_f} W_p$ [4, Theorem 12, eq. (4.24), p. 107]. When
+the input is persistently exciting of order $2i$ and uncorrelated with the
+noise, and as $j \to \infty$, it factors as $\Gamma_i \tilde{X}_i$, the
+extended observability matrix times a Kalman filter state sequence, so its
+rank is the order [4, Theorem 12, pp. 106--108]. With user weights $W_1$ and
+$W_2$ and the SVD $W_1 \mathcal{O}_i W_2 = U_1 S_1 V_1^\top$ truncated to $n$
+values, $\Gamma_i = W_1^{-1} U_1 S_1^{1/2}$ [4, eqs. (4.25), (4.29),
+pp. 107--108]. In the LQ factor, $\mathcal{O}_i = L_{32} L_{22}^{+} [L_{21}\ L_{22}]$
+in the coordinates of its orthonormal factor.
+
+**The weightings.** Three choices of $W_1$ and $W_2$ recover published
+algorithms [4, Table 4.1, p. 112; Sec. 4.3.1--4.3.3, pp. 112--115]:
+
+| Weighting | $W_1$ | $W_2$ |
+|-----------|-------|-------|
+| N4SID | $I_{li}$ | $I_j$ |
+| MOESP | $I_{li}$ | $\Pi_{U_f^\perp}$ |
+| CVA | $[(Y_f / U_f^\perp)(Y_f / U_f^\perp)^\top]^{-1/2}$ | $\Pi_{U_f^\perp}$ |
+
+With the MOESP weighting $\mathcal{O}_i \Pi_{U_f^\perp} = L_{32} Q_2^\top$, so
+the weighted SVD is that of $L_{32}$ and gives the singular values `moesp`
+returns [4, Sec. 6.1.2, pp. 167--168]. With the CVA weighting the singular
+values are the cosines of the principal angles between the past data and
+the future outputs, each with the future inputs projected out
+[4, Sec. 4.3.3, p. 114]. Its $W_1$ exists only when
+$(Y_f / U_f^\perp)(Y_f / U_f^\perp)^\top$ is invertible, and a noise-free
+record makes it singular. The book states no threshold for that; ctrlpp
+refuses the weighting when the smallest eigenvalue is at most $l i$ times
+machine epsilon times the largest.
+
+**The robust combined algorithm.** From $\Gamma_i$ the system matrices follow
+in the steps of [4, Sec. 4.4.4, Fig. 4.8, p. 131], which ctrlpp computes from
+the LQ factor as [4, Sec. 6.1.3, Fig. 6.1, p. 169] does:
+
+1. Form the orthogonal projections $Z_i = Y_f / [W_p; U_f]$ and
+   $Z_{i+1} = Y_f^- / [W_p^+; U_f^-]$, the same projection with the boundary
+   between past and future moved one block row later.
+2. Weight the oblique projection and take its SVD.
+3. Choose the order from the singular values; in ctrlpp this is the
+   caller's `NX`.
+4. Take $\Gamma_i = W_1^{-1} U_1 S_1^{1/2}$ and $\Gamma_{i-1}$ as $\Gamma_i$
+   without its last block row.
+5. Solve for $A$ and $C$ by least squares in
+   $$
+   \begin{bmatrix} \Gamma_{i-1}^{+} Z_{i+1} \\ Y_{i|i} \end{bmatrix}
+   = \begin{bmatrix} A \\ C \end{bmatrix} \Gamma_i^{+} Z_i + \mathcal{K} U_f
+   + \begin{bmatrix} \rho_w \\ \rho_v \end{bmatrix},
+   $$
+   where $Y_{i|i}$ is the first block row of $Y_f$ and $\mathcal{K}$ collects
+   the input terms. Then recompute $\Gamma_i$ and $\Gamma_{i-1}$ from $A$ and
+   $C$.
+6. With $A$ and $C$ fixed, $\mathcal{K}$ is linear in $B$ and $D$, and the
+   residual of step 5 becomes the linear regression
+   $\operatorname{vec} P = [\sum_k Q_k^\top \otimes N_k]
+   \operatorname{vec}[D; B]$ [4, Sec. 4.4.3, eqs. (4.55)--(4.61),
+   pp. 125--127]. ctrlpp solves it by a rank-revealing least squares on
+   columns scaled to unit norm and refuses the record when the system is rank
+   deficient at a relative threshold of $10\,\varepsilon N$, since $B$ and
+   $D$ are then undetermined.
+7. Take the covariance of the step-5 residuals as
+   $[Q\ S;\ S^\top\ R]$ [4, Fig. 4.8 step 7, p. 131].
+
+The book notes that the initial state can be added to a simulation-error fit
+of $B$ and $D$ [4, Sec. 4.4.3, p. 127]. ctrlpp fits it after $B$ and $D$
+instead: $x_0$ is the least-squares solution of $C A^k x_0 = y_k - \hat{y}_k$
+over the whole record, with $\hat{y}_k$ the response of $(A, B, C, D)$ from
+rest.
+
+**The innovation model.** The forward innovation model of a state-space
+model with noise covariances $Q$, $S$ and $R$ follows from its state
+covariance $\Sigma = A \Sigma A^\top + Q$, the output covariance
+$\Lambda_0 = C \Sigma C^\top + R$ and $G = A \Sigma C^\top + S$: the Kalman gain is
+$K = (G - A P C^\top)(\Lambda_0 - C P C^\top)^{-1}$, with $P$ the stabilizing
+solution of the forward Riccati equation
+[4, Sec. 3.1.2, eqs. (3.5)--(3.10), pp. 61--62]. Writing
+$X = \Sigma - P$, the state-error covariance, turns these into the filter
+Riccati equation in $Q$, $S$ and $R$ directly:
+
+$$
+X = A X A^\top + Q - (A X C^\top + S)(C X C^\top + R)^{-1}(A X C^\top + S)^\top,
+$$
+
+$$
+K = (A X C^\top + S)(C X C^\top + R)^{-1}, \qquad R_e = C X C^\top + R.
+$$
+
+This is the control Riccati equation for the pair $(A^\top, C^\top)$ with
+cross weight $S$, so ctrlpp solves it with its discrete algebraic Riccati
+solver and transposes the returned gain. The noise model is left empty, and
+$(A, B, C, D)$ still returned, when $R$ is numerically singular against the
+output's mean square, as on a noise-free record, or when the Riccati
+solver refuses the equation.
 
 ## ARX to State-Space Conversion
 
@@ -183,8 +298,9 @@ This state-space form can be directly used with Kalman filters, LQR, and MPC.
 ## Model Validation
 
 Fit metrics quantify how well the identified model matches held-out data
-[1, Sec. 16.4, p. 500]. The metrics `batch_arx` and `moesp` return score
-the model simulated over the identification record itself;
+[1, Sec. 16.4, p. 500]. The metrics `batch_arx`, `moesp` and `n4sid` return
+score the model simulated over the identification record itself, one set per
+output for the subspace routines;
 `compute_fit_metrics` scores a prediction of any other record.
 
 - **NRMSE** (Normalized Root Mean Square Error):
@@ -224,3 +340,7 @@ Practice," CRC Press, 2015.
 
 [3] M. Verhaegen and V. Verdult, "Filtering and System Identification: A
 Least Squares Approach," Cambridge University Press, 2007.
+
+[4] P. van Overschee and B. De Moor, "Subspace Identification for Linear
+Systems: Theory, Implementation, Applications," Kluwer Academic Publishers,
+1996.

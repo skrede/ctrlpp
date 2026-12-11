@@ -81,14 +81,20 @@ Header: `#include <ctrlpp/sysid/sysid_types.h>` (pulled in by `batch_arx.h`)
 enum class sysid_error {
     record_length_mismatch,
     record_not_single_row,
+    record_rows_mismatch,
     too_few_samples,
     non_finite_sample,
     block_rows_below_order,
+    weighting_not_invertible,
     model_not_identified,
 };
 ```
 
-`batch_arx` returns only the first four; `block_rows_below_order` and `model_not_identified` are MOESP's (see [moesp](moesp.md#refusals)). The checks run in the order listed, all of them before any index arithmetic, so a record with several defects reports the first matching enumerator:
+`batch_arx` returns `record_length_mismatch`, `record_not_single_row`, `too_few_samples` and `non_finite_sample`. The other four belong to the subspace routines: `record_rows_mismatch`, `block_rows_below_order` and `model_not_identified` to both [moesp](moesp.md#refusals) and [n4sid](n4sid.md#refusals), and `weighting_not_invertible` to `n4sid`'s CVA weighting alone. Every enumerator except `model_not_identified` and `weighting_not_invertible` is an exact precondition; those two are numerical judgments.
+
+`record_rows_mismatch` and `weighting_not_invertible` sit between enumerators that existed before them, so the underlying integer values of `too_few_samples`, `non_finite_sample`, `block_rows_below_order` and `model_not_identified` differ from those of earlier releases. Compare and store `sysid_error` values by enumerator, never by their integer value.
+
+The four `batch_arx` checks run in the order listed, all of them before any index arithmetic, so a record with several defects reports the first matching enumerator:
 
 | Enumerator | Rejected record |
 |------------|-----------------|

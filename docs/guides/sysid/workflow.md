@@ -3,8 +3,10 @@
 System identification turns measured input-output data into a mathematical
 model. ctrlpp covers the identification and the control design; collecting
 the data, including generating the excitation signal, is the application's
-part. Its identification routines fit linear single-input single-output
-models at orders you choose.
+part. Its identification routines fit linear models at orders you choose:
+the ARX routines on single-input single-output data, RLS on a scalar output,
+and the subspace routines `moesp` and `n4sid` on multi-input multi-output
+records.
 
 ## The Three Phases
 
@@ -190,29 +192,37 @@ int main()
 
 ## Choosing an Identification Method
 
-| Method       | Data        | Use case                              |
-| ------------ | ----------- | ------------------------------------- |
-| `batch_arx`  | Offline     | Known model order, full dataset       |
-| `moesp`       | Offline     | Chosen order, state-space directly    |
-| `rls`         | Online      | Scalar output, time-varying params    |
-| `recursive_arx`| Online    | ARX structure, streaming data         |
+| Method          | Data    | Use case                                                        |
+| --------------- | ------- | --------------------------------------------------------------- |
+| `batch_arx`     | Offline | Known ARX orders, single input and output                       |
+| `moesp`         | Offline | Chosen order, state-space directly, several inputs and outputs  |
+| `n4sid`         | Offline | As `moesp`, plus the noise model (Kalman gain and innovation covariance) |
+| `rls`           | Online  | Scalar output, time-varying params                              |
+| `recursive_arx` | Online  | ARX structure, streaming data                                   |
 
-Both offline methods return a `ctrlpp::expected` whose value carries a
+The offline methods return a `ctrlpp::expected` whose value carries a
 `discrete_state_space`, whose matrices are what LQR design, MPC and the
-Kalman filter take; check it before use, since a record either method refuses
-is reported as a `sysid_error`. Neither method chooses the model order: give
-`batch_arx` its `NA` and `NB` and `moesp` its `NX`, and use
-`moesp_singular_values` to inspect the spectrum when the order is unknown.
+Kalman filter take; check it before use, since a record a method refuses
+is reported as a `sysid_error`. No method chooses the model order: give
+`batch_arx` its `NA` and `NB` and the subspace routines their `NX`, and use
+`moesp_singular_values` or `n4sid_singular_values` to inspect the spectrum
+when the order is unknown. The subspace routines take the input and output
+counts as the template parameters `NU` and `NY`, one record row per channel,
+and report the fit metrics per output, as `metrics[k]`.
 
-`moesp` also estimates the state at the first sample, together with `B` and
-`D`, and returns it as `initial_state` in the identified state basis. Its record
-therefore need not start at rest, and its fit metrics score the model simulated
-from that estimated state.
+`moesp` and `n4sid` also estimate the state at the first sample and return it
+as `initial_state` in the identified state basis. Their records therefore need
+not start at rest, and their fit metrics score the model simulated from that
+estimated state. `n4sid` also returns the noise model as an optional
+`noise_model`: the steady-state Kalman gain and the innovation covariance of
+the forward innovation form. It is empty on a record that reads as
+noise-free.
 
 ## Next Steps
 
 - [Batch ARX API](../../api/sysid/batch-arx.md)<br/> offline identification
 - [MOESP API](../../api/sysid/moesp.md)<br/> subspace identification
+- [N4SID API](../../api/sysid/n4sid.md)<br/> subspace identification with a noise model
 - [RLS API](../../api/sysid/rls.md)<br/> recursive least squares
 - [Fit Metrics API](../../api/sysid/fit-metrics.md)<br/> NRMSE, VAF
 - [State Space API](../../api/model/state-space.md)<br/> model representation
