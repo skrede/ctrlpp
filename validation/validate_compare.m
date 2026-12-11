@@ -12,6 +12,9 @@
 % override naming no column, or carrying no finite non-negative value, is an
 % error rather than a silently unused bound.
 %
+% A column whose header starts with info_ is compared and reported, marked INFO,
+% but never enters the verdict.
+%
 % When output_dir is given, writes:
 %   - Per-signal overlay + error plots (PNG)
 %   - report.md with statistics and embedded images
@@ -150,13 +153,16 @@ function validate_compare()
         end
 
         s.pass = ~any(violations);
+        s.info = strncmp(ref_hdr{col}, 'info_', 5);
 
         bound = '';
         if per_column(col)
             bound = sprintf('  per-column atol=%.3e rtol=%.3e', col_atol(col), col_rtol(col));
         end
 
-        if any(violations)
+        if s.info
+            fprintf('INFO  %-20s  max_err=%.3e  digits=%.1f  information only%s\n', ref_hdr{col}, max(err), s.digits, bound);
+        elseif any(violations)
             worst_idx = find(err == max(err(violations)), 1);
             fprintf('FAIL  %-20s  max_err=%.3e  at row %d  (ref=%.6e  cand=%.6e  tol=%.3e)%s\n', ...
                     ref_hdr{col}, max(err(violations)), worst_idx, r(worst_idx), c(worst_idx), tol(worst_idx), bound);
@@ -311,6 +317,9 @@ function write_report(headers, col_stats, all_pass, tolerances, n_rows, is_times
     fprintf(fid, '- **Date**: %s\n', datestr(now, 'yyyy-mm-dd HH:MM:SS'));
     fprintf(fid, '- **Verdict**: **%s**\n', verdict);
     fprintf(fid, '- **Rows**: %d\n', n_rows);
+    if any(arrayfun(@(c) c.s.info, col_stats))
+        fprintf(fid, '- **Information only**: signals marked INFO are reported and excluded from the verdict\n');
+    end
     if any(tolerances.per_column)
         fprintf(fid, '- **Tolerances**: atol=%.0e, rtol=%.0e case-wide; per-signal overrides below\n\n', tolerances.atol, tolerances.rtol);
     else
@@ -332,7 +341,9 @@ function write_report(headers, col_stats, all_pass, tolerances, n_rows, is_times
 
     for col = 1:numel(headers)
         s = col_stats(col).s;
-        if s.pass
+        if s.info
+            result_str = 'INFO';
+        elseif s.pass
             result_str = 'PASS';
         else
             result_str = 'FAIL';

@@ -1,0 +1,2 @@
+add_executable(n4sid_ident_noisy n4sid_ident_noisy.cpp)
+target_link_libraries(n4sid_ident_noisy PRIVATE ctrlpp::ctrlpp)

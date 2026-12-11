@@ -108,3 +108,5 @@ ctrlpp_validation_case(so3_exp_log)
 
 ctrlpp_validation_case(batch_arx_ident)
 ctrlpp_validation_case(moesp_ident)
+ctrlpp_validation_case(n4sid_ident)
+ctrlpp_validation_case(n4sid_ident_noisy)

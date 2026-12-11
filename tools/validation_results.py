@@ -30,7 +30,8 @@ HEADER = ['| Component | Octave function | Worst-case digits | Max abs error | V
 DISABLED = 'Disabled'
 IGNORED_SIGNALS = ('time', 'step', 'sample')
 NO_NUMBER = 'n/a'
-CROSS_ALGORITHM = frozenset({'moesp_ident'})
+INFO_PREFIX = 'info_'
+CROSS_ALGORITHM = frozenset({'moesp_ident', 'n4sid_ident', 'n4sid_ident_noisy'})
 
 # The band absorbs last-bit differences between runners and reference builds.
 BAND_DIGITS = 0.5
@@ -58,6 +59,8 @@ CASE_LABELS = {
     'so3_exp_log': ('`so3::exp` / `so3::log`', '`rot2q()`, `q2rot()`'),
     'batch_arx_ident': ('`batch_arx`', '`arx()`'),
     'moesp_ident': ('`moesp` (cross-algorithm)', '`n4sid()`'),
+    'n4sid_ident': ('`n4sid` (noise-free)', '`n4sid()`'),
+    'n4sid_ident_noisy': ('`n4sid` (noisy, MOESP weighting)', '`n4sid()`'),
 }
 
 RESULTS_TEMPLATE = ('<Site><Testing><TestList><Test>./{name}</Test></TestList>'
@@ -113,10 +116,14 @@ CHECK_STATES = (
     ('end marker edited', page([moesp_row()], end='<!-- results:stop -->'), page([moesp_row()]), 1),
 )
 
-# A case, the digits and error its report carries, and the two figures its row must show.
+INFO_ROW = '| info_Re_11 | 2.66e-05 | 0 | 0 | 0 | 0 | 2.1 | 0 | INFO |\n'
+
+# A case, the digits and error its gating row carries, any information-only row before it, and the
+# two figures the case's table row must show.
 RENDER_STATES = (
-    ('cross-algorithm row floored', 'moesp_ident', '10.98', '1.7249e-13', '10.9 | 1.7e-13'),
-    ('ordinary row rounded', 'dare_solution', '10.98', '1.7249e-13', '11.0 | 1.72e-13'),
+    ('cross-algorithm row floored', 'moesp_ident', '10.98', '1.7249e-13', '', '10.9 | 1.7e-13'),
+    ('ordinary row rounded', 'dare_solution', '10.98', '1.7249e-13', '', '11.0 | 1.72e-13'),
+    ('information-only row skipped', 'n4sid_ident_noisy', '10.98', '1.7249e-13', INFO_ROW, '10.9 | 1.7e-13'),
 )
 
 def find_results(build_dir):
@@ -166,14 +173,14 @@ def run_gate(entries, cases_dir):
     return 1 if failures else 0
 
 def read_report(path):
-    """Return a report's verdict and the digits and error of its least-agreeing signal."""
+    """Return a report's verdict and the digits and error of its least-agreeing gating signal."""
     verdict, worst = '', None
     for line in open(path):
         if '**Verdict**' in line:
             verdict = 'PASS' if '**PASS**' in line else 'FAIL'
             continue
         cells = [cell.strip() for cell in line.strip().strip('|').split('|')]
-        if len(cells) < 8 or cells[0] in IGNORED_SIGNALS:
+        if len(cells) < 8 or cells[0] in IGNORED_SIGNALS or cells[0].startswith(INFO_PREFIX):
             continue
         try:
             max_abs = float(cells[1])
@@ -326,10 +333,10 @@ def check_self_test():
 def render_self_test():
     wrong = 0
     with tempfile.TemporaryDirectory() as cases_dir:
-        for label, name, digits, error, expected in RENDER_STATES:
+        for label, name, digits, error, info_row, expected in RENDER_STATES:
             os.makedirs(os.path.join(cases_dir, name, 'analysis'))
             open(os.path.join(cases_dir, name, 'analysis', 'report.md'), 'w').write(
-                f'- **Verdict**: **PASS**\n| y | {error} | 0 | 0 | 0 | 0 | {digits} | 0 |\n')
+                f'- **Verdict**: **PASS**\n{info_row}| y | {error} | 0 | 0 | 0 | 0 | {digits} | 0 |\n')
             row = build_row(name, 'passed', 'Completed', cases_dir)
             wrong += print_state(label, expected, row.split(' | ', 2)[2].rsplit(' | ', 1)[0])
     return wrong
