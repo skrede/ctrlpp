@@ -17,7 +17,7 @@ level 1 coverage.
 
 ## Cross-validation against GNU Octave
 
-The `validation/` directory registers 19 test cases that run identical
+The `validation/` directory registers 21 test cases that run identical
 scenarios in both ctrlpp (C++20) and GNU Octave, then compare outputs
 column-by-column.  The comparison uses a combined tolerance criterion: pass iff
 `|ref - cand| <= atol + rtol * |ref|` for every element (default
@@ -32,9 +32,10 @@ non-negative number, stops the comparison with an error.  The comparator prints
 each overridden column's bound beside its PASS or FAIL line, and the case's
 report lists the bound that judged every column.
 
-One case ships a `tolerance.cfg` today: `lqr_closed_loop_settling`.  Its
-per-column values are derived, not fitted.  The two gain columns take ctrlpp's
-counted Riccati gain bound, 4.27e-11 per entry.  The final-state columns take
+Three cases ship a `tolerance.cfg` today: `lqr_closed_loop_settling`,
+`n4sid_ident` and `n4sid_ident_noisy`.  The per-column values of
+`lqr_closed_loop_settling` are derived, not fitted.  The two gain columns take
+ctrlpp's counted Riccati gain bound, 4.27e-11 per entry.  The final-state columns take
 the closed-loop trajectory bound evaluated at double precision over the case's
 201 steps: 1.54e-13 per state entry, and 2.18e-13 on the final norm.  Every
 column also carries the rounding of printing both arms at 16 significant digits
@@ -42,8 +43,25 @@ and reading them back.  The bound charges ctrlpp's arm only; the operation count
 of Octave's `dare()` is not counted, so it is not a bound on the pair.
 `examples/embedded/shared/generate_golden.cpp` prints the values.
 
+A `tolerance.cfg` can also set `scale_blocks`, a list of column-name prefixes.
+The columns under a listed prefix are grouped into blocks by their name up to
+the last `_`, so `markov_3_12` belongs to the block `markov_3`, and the relative
+error and the digits of every column in a block are taken against the block's
+largest reference magnitude rather than against the column's own reference
+value.  An entry that is structurally zero comes out of the reference at
+rounding level, at a size that depends on its linear-algebra build, and an
+error relative to that entry would read as no agreement at all.  The setting
+changes only the reported figures: the verdict still applies the
+`atol + rtol * |ref|` bound to every entry, and the report states which
+prefixes are block-scaled.  `n4sid_ident` sets `scale_blocks="markov"` and
+`n4sid_ident_noisy` sets `scale_blocks="markov noise_markov"`, so the digits of
+both `n4sid` rows below are block-scaled figures.
+
+A column whose header starts with `info_` is compared and reported, marked
+INFO, but never enters the verdict or the published figures.
+
 The reference scripts collectively require four Octave packages: **control**,
-**signal**, **splines**, and **quaternion**.  `control` is loaded by 15 cases,
+**signal**, **splines**, and **quaternion**.  `control` is loaded by 17 cases,
 `signal` by 2, and `splines` and `quaternion` by 1 each; one case
 (`fir_filter`) loads no package at all.
 
@@ -147,10 +165,12 @@ case that failed before it produced anything to compare.
 | `cubic_spline` (natural) | `csape()`, `ppder()` | 12.5 | 1.11e-15 | PASS |
 | `so3::exp` / `so3::log` | `rot2q()`, `q2rot()` | 15.5 | 1.11e-16 | PASS |
 | `batch_arx` | `arx()` | 13.5 | 9.05e-15 | PASS |
-| `moesp` (cross-algorithm) | `n4sid()` | 10.9 | 1.72e-13 | PASS |
+| `moesp` (cross-algorithm) | `n4sid()` | 10.9 | 1.7e-13 | PASS |
+| `n4sid` (noise-free) | `n4sid()` | 14.5 | 3.4e-16 | PASS |
+| `n4sid` (noisy, MOESP weighting) | `n4sid()` | 2.2 | 5.4e-04 | PASS |
 <!-- results:end -->
 
-Census for that run: all 19 rows carry PASS, none carries FAIL, and none carries
+Census for that run: all 21 rows carry PASS, none carries FAIL, and none carries
 WAIVED.  The three cases that depend on the `signal` and `splines` packages
 (`tf2ss` / `ss2tf`, `butterworth`, and `cubic_spline`) run here because the
 pinned environment installs those packages; the workflow asserts those three
@@ -160,7 +180,43 @@ The `moesp` row is a **cross-algorithm** comparison.  Octave's `n4sid()` is a
 different subspace identification algorithm than the routine under test, so the
 row shows that two independent subspace methods recover the same input-output
 behavior from the same record.  It is not a MOESP-specific reference, and it
-does not validate any MOESP internal quantity.
+does not validate any MOESP internal quantity.  The case identifies a
+single-input single-output record; the multi-input multi-output path of `moesp`
+is unit tested and has no row here.
+
+The two `n4sid` rows identify a three-state, two-input, two-output system from
+records of 2000 samples driven by pseudo-random inputs that both arms generate
+identically, and compare the quantities that do not depend on the state basis:
+the characteristic polynomial of `A` and the Markov parameters
+`D, CB, ..., C A^5 B`.  The noise-free row uses ctrlpp's default N4SID
+weighting.  The noisy row uses the MOESP weighting, because Octave's `n4sid()`,
+which calls SLICOT, weights its singular value decomposition that way; it also
+compares the noise Markov parameters `C A^k K` for `k` up to 4.  On the noisy
+record the characteristic polynomial agrees to 14.9 digits and the noise Markov
+parameters to 14.3, at the default tolerance.
+
+The noisy row's 2.2 digits are the deterministic Markov parameters, and they are
+limited by the noise, not by the arithmetic: the worst entry is `D(1,1)`, which
+differs by 5.4e-4, measured against 0.0953, the largest entry of the reference's
+`D`.  The two arms
+estimate `B` and `D` by different least-squares problems on the same finite noisy
+record, and each lies within its own estimation error of the truth, so these
+entries are held to an absolute bound derived from that error rather than to
+the default pair: `3 sqrt(2) sigma = 2.18e-2`, with `sigma = 5.15e-3` the largest
+per-entry standard deviation of the MOESP-weighted estimate over 500
+realizations of the record type.  The derivation is stated in the case's
+`tolerance.cfg`.
+
+The innovation covariance is compared for information only (its `info_Re`
+columns).  ctrlpp's diagonal entries are 2.4 and 3.1 percent larger than the
+reference's on this record, while the Kalman gain, through the noise Markov
+parameters, agrees to rounding.  The difference depends on the record length
+and the block-row count, and its source has not been identified.  The unit tests
+check ctrlpp's innovation covariance against the true system instead: over a
+Monte Carlo ensemble on a single-output test system it lies within three
+standard errors of the true value under every weighting.  The N4SID and CVA
+weightings on noisy records are covered by those Monte Carlo tests and the
+textbook examples, not by a row here.
 
 The `batch_arx` row exercises the fallible entry point: `batch_arx` returns
 `ctrlpp::expected<arx_result<...>, ctrlpp::sysid_error>`, and the case treats a
@@ -168,7 +224,7 @@ rejected record as a case failure rather than emitting an empty comparison file.
 
 ### What this page does and does not claim
 
-What the run establishes is that all nineteen cases agree with their Octave
+What the run establishes is that all twenty-one cases agree with their Octave
 references to the digits shown, in the environment named above.  It does not
 establish that those digits reproduce elsewhere: the interpreter's build, the
 linear-algebra builds, the compiler and the runner image are all unpinned.  The
@@ -228,7 +284,8 @@ claim about every environment.
 | `vector_biquad` | 1 | Multi-channel wrapper over biquad |
 | **System Identification** | | |
 | `batch_arx` | 2 | Cross-validated against Octave `arx()`; returns `expected<arx_result<...>, sysid_error>` and the case fails on a rejected record |
-| `moesp` | 2 | Cross-algorithm comparison against Octave `n4sid()`, a different subspace method; agreement is on input-output behavior, not on MOESP internals |
+| `moesp` | 2 | Cross-algorithm comparison against Octave `n4sid()`, a different subspace method, on a single-input single-output record; agreement is on input-output behavior, not on MOESP internals. The multi-input multi-output path is unit tested only |
+| `n4sid` | 2 | Cross-validated against Octave `n4sid()` on two-input two-output records: noise-free with the default N4SID weighting, noisy with the MOESP weighting. The noisy row holds the deterministic Markov parameters to a bound derived from their estimation error and reports the innovation covariance for information only |
 | `rls` | 1 | No RLS in any Octave package |
 | `recursive_arx` | 1 | No recursive ARX in any Octave package |
 | `compute_fit_metrics` | 1 | NRMSE and VAF of a prediction; unit tested |

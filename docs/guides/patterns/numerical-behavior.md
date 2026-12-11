@@ -413,11 +413,32 @@ otherwise produce silent corruption through intermediate overflow:
   own `health()`.
 
 - **MOESP degenerate data:** The subspace identification algorithm refuses
-  with `sysid_error::model_not_identified` when the condition number of the
-  projection is not finite (its `NX`-th singular value is zero, as for an
-  all-zero record) or when an extracted system matrix is non-finite. It
-  returns no sentinel model, so a returned model always has a finite
-  condition number.
+  with `sysid_error::model_not_identified` when the singular value
+  decomposition of the projection fails (a finite record whose LQ factor
+  overflows, at entries around `1e154` and up), when the condition number of
+  the projection is not finite (its `NX`-th singular value is zero, as for an
+  all-zero record) or when an extracted system matrix is non-finite.
+  `moesp_singular_values` refuses a failed decomposition the same way. It
+  returns no sentinel model, so a returned model always has a finite condition
+  number.
+
+- **N4SID degenerate data:** `n4sid` refuses with
+  `sysid_error::model_not_identified` when the squared norm of the LQ factor is
+  not finite (entries around `1e154` and up), before any rank-revealing
+  decomposition reads it; when the singular value decomposition of the weighted
+  projection fails, as when the projection underflows to NaN near `1e-160`;
+  when the condition number is not finite; when the least-squares system for
+  `B` and `D` is rank deficient, decided on unit-norm columns at a relative
+  threshold of `10 * eps * N`; or when the free response or a fit metric is not
+  finite. The CVA weighting refuses a record whose future outputs, with the
+  future inputs removed, are singular to working precision, such as a
+  noise-free record, with `sysid_error::weighting_not_invertible`. A noise
+  model that cannot be formed is not a refusal: when the output residual
+  covariance is singular against the output, the Riccati equation refuses, or
+  the gain or innovation covariance is not finite, `noise_model` is empty and
+  `A`, `B`, `C` and `D` are still returned. See
+  [n4sid refusals](../../api/sysid/n4sid.md#refusals) and
+  [the noise model](../../api/sysid/n4sid.md#the-noise-model).
 
 - **RLS denominator guard:** The recursive least-squares estimator forms the
   gain denominator `lambda + phi^T P phi` and refuses the sample, before it

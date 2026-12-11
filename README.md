@@ -6,7 +6,7 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 [![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg)](https://en.cppreference.com/w/cpp/20)
 
-**ctrlpp** is a C++20 control systems library with policy-based composition and concept-constrained interfaces. Header-only and Eigen-backed. PID controllers compose from policy types (anti-windup, derivative filtering, rate limiting); the estimators share an observer concept, and MPC and MHE take their solver backends through concepts; system identification runs online (RLS, recursive ARX) or offline (batch ARX, MOESP).
+**ctrlpp** is a C++20 control systems library with policy-based composition and concept-constrained interfaces. Header-only and Eigen-backed. PID controllers compose from policy types (anti-windup, derivative filtering, rate limiting); the estimators share an observer concept, and MPC and MHE take their solver backends through concepts; system identification runs online (RLS, recursive ARX) or offline (batch ARX, MOESP, N4SID).
 
 **NB:** This library is still under development and has not undergone rigorous real-world testing beyond the extensive test suite under `tests/`. Reports and experiences from use or testing of this library will be appreciated.
 
@@ -17,7 +17,7 @@
 - **Model predictive control**<br/> linear MPC (OSQP or argmin's QP backend) and nonlinear MPC (argmin or NLopt) with terminal constraints, soft constraints, and delta-u limiting.
 - **Moving horizon estimation**<br/> linear MHE (OSQP or argmin's QP backend) and nonlinear MHE (NLopt or argmin) with arrival cost and box constraints.
 - **Signal processing**<br/> biquad IIR sections (Butterworth, Chebyshev Type I), FIR filters, and cascaded filter chains.
-- **System identification**<br/> RLS, batch and recursive ARX, and MOESP subspace identification of single-input single-output systems at a caller-chosen order, with NRMSE and VAF fit metrics.
+- **System identification**<br/> RLS, batch and recursive ARX, and MOESP and N4SID subspace identification of multi-input multi-output systems at a caller-chosen order, with NRMSE and VAF fit metrics per output; N4SID also returns the Kalman innovation model of the noise when the record supports one.
 - **Lie group utilities**<br/> SO(3) quaternion exponential/logarithm maps for attitude estimation.
 - **Model utilities**<br/> state-space and transfer function representations, discretization, conversion, stability, controllability and observability tests, and C++20 concepts for dynamics, measurement, and constraint models.
 

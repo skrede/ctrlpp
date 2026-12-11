@@ -64,6 +64,14 @@ heading or beside the claim it qualifies, and this page links every one of them,
 ## System identification
 
 - [batch_arx: the record checks are not an identifiability test](api/sysid/batch-arx.md#the-record-checks-are-not-an-identifiability-test) -- the refusals only make the arithmetic defined; rank is reported, never refused.
+- [n4sid: the order is not chosen](api/sysid/n4sid.md#choosing-the-order) -- `n4sid` identifies at the `NX` it is given; the singular values are returned for the caller to choose it.
+- [n4sid: the noise model can be empty](api/sysid/n4sid.md#the-noise-model) -- a noise-free record, a Riccati refusal or a non-finite gain leaves `noise_model` empty while `A`, `B`, `C` and `D` are returned; on a noisy test record with its outputs scaled up it is lost from `1e6` (CVA), `1e10` (MOESP) and `1e12` (N4SID).
+- [n4sid: noise in only some of the outputs is not detected](api/sysid/n4sid.md#the-noise-model) -- a noise model with a nearly singular innovation covariance is returned under the N4SID and MOESP weightings.
+- [n4sid: the CVA weighting refuses a record with a noise-free output](api/sysid/n4sid.md#choosing-the-weighting) -- such a record, or a noise-free one, reports `weighting_not_invertible`.
+- [n4sid: the N4SID weighting drifts on very small outputs](api/sysid/n4sid.md#choosing-the-weighting) -- at output scales of `1e-14` or below its deterministic Markov parameters move by up to `1.5e-4`; MOESP and CVA stay within `2.3e-11` down to `1e-20`.
+- [n4sid: a very long record on an extreme input offset is refused](api/sysid/n4sid.md#refusals) -- the rank threshold grows with the record length, so a PRBS input on an offset of `1e9` is refused at `i = 12` from `N = 3e5` on a two-input two-output system; remove the offset.
+- [n4sid: an input far smaller than the output returns a wrong model](api/sysid/n4sid.md#scaling-the-record) -- an input below about `1e-13` of the output is accepted with relative Markov parameter errors from `0.32` to `3.5e3`; scale the record to an order of one.
+- [moesp: a short record without `block_rows` reports `block_rows_below_order`](api/sysid/moesp.md#refusals) -- the default can fall below what the order needs; `n4sid` keeps a floor and reports `too_few_samples`.
 
 ## Model utilities
 
@@ -94,3 +102,4 @@ heading or beside the claim it qualifies, and this page links every one of them,
 - [Real-time safety matrix: stack cost of the Riccati solve](rt-safety-matrix.md#stack-cost-of-the-riccati-solve) -- the Riccati tables describe the revisions they name.
 - [Benchmarks: environment](benchmarks.md#environment) -- the benchmark figures describe the revision they name.
 - [Validation: what this page does and does not claim](validation.md#what-this-page-does-and-does-not-claim) -- the cross-validation table records one run in one unpinned environment.
+- [Validation: the n4sid innovation covariance is reported for information only](validation.md#results) -- it differs from the reference's by an unexplained 2.4 and 3.1 percent on the diagonal, and the noisy row's deterministic Markov parameters are held to a bound derived from their estimation error.
