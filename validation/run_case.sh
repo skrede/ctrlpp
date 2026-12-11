@@ -11,7 +11,8 @@
 # A case's optional tolerance.cfg is sourced as shell. It may set the case-wide
 # pair atol and rtol, and per-column overrides atol_<column> and rtol_<column>,
 # where <column> is a CSV header; a column without an override keeps the
-# case-wide pair.
+# case-wide pair. Its scale_blocks, a space-separated list of header prefixes,
+# reaches the comparator as one block=<prefix> argument each.
 #
 # Environment:
 #   CTRLPP_VALIDATE_OCTAVE  interpreter to invoke (default: octave)
@@ -70,6 +71,9 @@ if [ -f "$TOLERANCE_CFG" ]; then
             case "$name" in
                 atol_?*|rtol_?*) printf "%s=%s\n" "$name" "${!name}" ;;
             esac
+        done
+        for prefix in ${scale_blocks-}; do
+            printf "block=%s\n" "$prefix"
         done' run_case "$TOLERANCE_CFG")
 fi
 

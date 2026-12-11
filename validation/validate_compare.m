@@ -1,7 +1,8 @@
 % validate_compare.m -- Universal CSV signal comparator for ctrlpp validation.
 %
 % Usage: octave --no-gui validate_compare.m <ref.csv> <cand.csv> [atol] [rtol] [output_dir]
-%                                           [atol_<column>=value | rtol_<column>=value ...]
+%                                           [atol_<column>=value | rtol_<column>=value
+%                                            | block=<prefix> ...]
 %
 % Compares two CSV files column-by-column. Both must have identical column
 % headers (first row). Comparison uses combined absolute + relative tolerance:
@@ -14,6 +15,13 @@
 %
 % A column whose header starts with info_ is compared and reported, marked INFO,
 % but never enters the verdict.
+%
+% block=<prefix> groups the columns whose header starts with <prefix>_ into
+% blocks of the headers that agree up to their last _, such as the entries of
+% one matrix. Their relative errors and digits are taken against the block's
+% largest reference magnitude rather than each entry's own, so an entry that is
+% zero in the reference does not read as disagreement at rounding level. The
+% verdict's per-entry bounds are unchanged.
 %
 % When output_dir is given, writes:
 %   - Per-signal overlay + error plots (PNG)
@@ -28,7 +36,7 @@ function validate_compare()
     args = argv();
 
     if numel(args) < 2
-        fprintf(2, 'usage: validate_compare.m <ref.csv> <cand.csv> [atol] [rtol] [output_dir] [atol_<column>=v | rtol_<column>=v ...]\n');
+        fprintf(2, 'usage: validate_compare.m <ref.csv> <cand.csv> [atol] [rtol] [output_dir] [atol_<column>=v | rtol_<column>=v | block=<prefix> ...]\n');
         exit(2);
     end
 
@@ -42,6 +50,9 @@ function validate_compare()
     if numel(args) >= 4, rtol = str2double(args{4}); end
     if numel(args) >= 5, output_dir = args{5}; end
     overrides = args(6:end);
+    is_block = strncmp(overrides, 'block=', 6);
+    block_prefixes = cellfun(@(a) a(7:end), overrides(is_block), 'UniformOutput', false);
+    overrides = overrides(~is_block);
 
     [ref_hdr,  ref_data]  = load_csv(ref_file);
     [cand_hdr, cand_data] = load_csv(cand_file);
@@ -64,6 +75,7 @@ function validate_compare()
     end
 
     [col_atol, col_rtol, per_column] = column_tolerances(overrides, ref_hdr, atol, rtol);
+    [block_of, block_scale] = column_blocks(block_prefixes, ref_hdr, ref_data);
 
     n_rows = size(ref_data, 1);
     n_cols = numel(ref_hdr);
@@ -96,18 +108,10 @@ function validate_compare()
         s.mean_abs_err = mean(err);
         s.std_err = std(err);
 
-        % Use a robust threshold to avoid division by near-zero reference values
-        ref_scale = max(abs(r));
-        nz_thresh = max(eps, ref_scale * 1e-12);
-        nz = abs(r) > nz_thresh;
-        rel_err = zeros(size(r));
-        if any(nz)
-            rel_err(nz) = err(nz) ./ abs(r(nz));
-            s.max_rel_err = max(rel_err(nz));
-            s.mean_rel_err = mean(rel_err(nz));
+        if block_of(col) > 0
+            [s.max_rel_err, s.mean_rel_err, s.rel_l2] = block_relative(err, block_scale(:, block_of(col)));
         else
-            s.max_rel_err = 0;
-            s.mean_rel_err = 0;
+            [s.max_rel_err, s.mean_rel_err, s.rel_l2] = entry_relative(r, err);
         end
 
         % Digits of agreement: -log10(max relative error)
@@ -115,14 +119,6 @@ function validate_compare()
             s.digits = -log10(s.max_rel_err);
         else
             s.digits = Inf;
-        end
-
-        % Relative L2 norm: ||e||_2 / ||ref||_2
-        ref_norm = norm(r);
-        if ref_norm > eps
-            s.rel_l2 = norm(err) / ref_norm;
-        else
-            s.rel_l2 = 0;
         end
 
         % Error growth rate (time-series only)
@@ -183,7 +179,7 @@ function validate_compare()
         end
 
         tolerances = struct('atol', atol, 'rtol', rtol, 'col_atol', col_atol, 'col_rtol', col_rtol, 'per_column', per_column);
-        write_report(ref_hdr, col_stats, all_pass, tolerances, n_rows, is_timeseries, time_col, output_dir);
+        write_report(ref_hdr, col_stats, all_pass, tolerances, block_prefixes, n_rows, is_timeseries, time_col, output_dir);
     end
 
     if all_pass
@@ -221,6 +217,69 @@ function [col_atol, col_rtol, per_column] = column_tolerances(overrides, headers
             col_rtol(col) = value;
         end
         per_column(col) = true;
+    end
+end
+
+function [max_rel, mean_rel, rel_l2] = entry_relative(r, err)
+    % Use a robust threshold to avoid division by near-zero reference values
+    ref_scale = max(abs(r));
+    nz_thresh = max(eps, ref_scale * 1e-12);
+    nz = abs(r) > nz_thresh;
+    rel_err = zeros(size(r));
+    if any(nz)
+        rel_err(nz) = err(nz) ./ abs(r(nz));
+        max_rel = max(rel_err(nz));
+        mean_rel = mean(rel_err(nz));
+    else
+        max_rel = 0;
+        mean_rel = 0;
+    end
+
+    % Relative L2 norm: ||e||_2 / ||ref||_2
+    ref_norm = norm(r);
+    if ref_norm > eps
+        rel_l2 = norm(err) / ref_norm;
+    else
+        rel_l2 = 0;
+    end
+end
+
+% scale holds the block's largest reference magnitude and its largest column norm.
+function [max_rel, mean_rel, rel_l2] = block_relative(err, scale)
+    max_rel = 0;
+    mean_rel = 0;
+    rel_l2 = 0;
+    if scale(1) > eps
+        max_rel = max(err) / scale(1);
+        mean_rel = mean(err) / scale(1);
+    end
+    if scale(2) > eps
+        rel_l2 = norm(err) / scale(2);
+    end
+end
+
+function [block_of, block_scale] = column_blocks(prefixes, headers, ref_data)
+    block_of = zeros(1, numel(headers));
+    keys = {};
+    for i = 1:numel(prefixes)
+        cols = find(strncmp(headers, [prefixes{i}, '_'], numel(prefixes{i}) + 1));
+        if isempty(prefixes{i}) || isempty(cols)
+            fprintf(2, 'ERROR: block "%s" names no column\n', prefixes{i});
+            exit(2);
+        end
+        for col = cols
+            key = headers{col}(1:find(headers{col} == '_', 1, 'last') - 1);
+            if ~any(strcmp(keys, key))
+                keys{end + 1} = key;
+            end
+            block_of(col) = find(strcmp(keys, key));
+        end
+    end
+
+    block_scale = zeros(2, numel(keys));
+    for b = 1:numel(keys)
+        block = ref_data(:, block_of == b);
+        block_scale(:, b) = [max(abs(block(:))); max(sqrt(sum(block .^ 2, 1)))];
     end
 end
 
@@ -299,7 +358,7 @@ function generate_algebraic_plot(headers, ref_data, cand_data, output_dir)
     close(f);
 end
 
-function write_report(headers, col_stats, all_pass, tolerances, n_rows, is_timeseries, time_col, output_dir)
+function write_report(headers, col_stats, all_pass, tolerances, block_prefixes, n_rows, is_timeseries, time_col, output_dir)
     report_path = fullfile(output_dir, 'report.md');
     fid = fopen(report_path, 'w');
 
@@ -319,6 +378,12 @@ function write_report(headers, col_stats, all_pass, tolerances, n_rows, is_times
     fprintf(fid, '- **Rows**: %d\n', n_rows);
     if any(arrayfun(@(c) c.s.info, col_stats))
         fprintf(fid, '- **Information only**: signals marked INFO are reported and excluded from the verdict\n');
+    end
+    if ~isempty(block_prefixes)
+        fprintf(fid, ['- **Block-scaled**: the relative error and digits of a signal under %s are taken ', ...
+                      'against the largest reference magnitude of its block, the signals that share its ', ...
+                      'name up to the last `_`; the verdict''s bounds stay per entry\n'], ...
+                strjoin(cellfun(@(p) ['`', p, '_*`'], block_prefixes, 'UniformOutput', false), ', '));
     end
     if any(tolerances.per_column)
         fprintf(fid, '- **Tolerances**: atol=%.0e, rtol=%.0e case-wide; per-signal overrides below\n\n', tolerances.atol, tolerances.rtol);
