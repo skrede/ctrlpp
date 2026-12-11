@@ -157,13 +157,38 @@ After those checks, the identification is refused:
 | CVA weighting only: the future outputs, with the future inputs removed, span fewer than `NY i` directions to working precision, as for a noise-free record or one with a noise-free output | `sysid_error::weighting_not_invertible` |
 | the singular value decomposition of the weighted projection fails, as on a record scaled near `1e-160` under the N4SID weighting, where the projection underflows to NaN | `sysid_error::model_not_identified` |
 | the condition number is not finite: the `NX`-th singular value is zero, as for an all-zero record or an order the projection does not support | `sysid_error::model_not_identified` |
-| the least-squares system for `B` and `D` is rank deficient, as for a constant or step input, which is not persistently exciting | `sysid_error::model_not_identified` |
+| the input is not persistently exciting of order `2i`: its past and future block rows do not have full row rank, as for a constant, step or ramp input, a periodic input whose period is shorter than `2i` samples, a sum of fewer than `i` sinusoids, or an input that repeats or scales another | `sysid_error::model_not_identified` |
+| the least-squares system for `B` and `D` is rank deficient | `sysid_error::model_not_identified` |
 | the free response `C A^k` over the record is not finite, as for a strongly unstable `A` | `sysid_error::model_not_identified` |
 | a fit metric is not finite: `B`, `D` or the initial state is not finite, or the simulation over the record overflows | `sysid_error::model_not_identified` |
 
 `n4sid_singular_values` makes the record checks at order `NX = 1` and the first three numerical checks. No partially identified or zeroed model is returned.
 
-The rank of the `B` and `D` system is decided on columns scaled to unit norm, with a relative threshold of `10 * eps * N`. A large input offset only scales columns, so it does not read as missing excitation; the threshold grows with the record length because the rounding level of an input that leaves `B` and `D` undetermined does. **Known limit:** a very long record on an extreme input offset is refused although it excites the system. A PRBS input on an offset of `1e9` is refused at `i = 12` from `N = 3e5` on a two-input two-output system and from `N = 1e6` on a single-input single-output one; smaller `i` still pass at those lengths. Removing the input's offset before identification keeps such a record clear of the threshold.
+Both rank decisions compare the pivot ratio of a column-pivoted QR, its smallest pivot over its largest, with a threshold of `10 * eps * N` in double and `2 * eps * N` in float. The excitation check is the persistent excitation of van Overschee and De Moor (1996), Definition 5, p. 39, which Theorems 11 and 12 (pp. 104-106) assume. It reads the rank of the input rows from the leading `2 NU i` by `2 NU i` block of the LQ factor, with each row scaled to unit norm, so an input far smaller or larger than another does not read as missing excitation. An offset does lower that ratio, to about the input's variation over the offset. The rank of the `B` and `D` system is decided on columns scaled to unit norm.
+
+The threshold grows with `N` because the rounding level of an input that is not persistently exciting does. Across the measured inputs that level reached `0.69 * eps * N`, for a single sinusoid near the Nyquist frequency, so the double threshold has a margin of 14. The rounding level of the `B` and `D` system also grows with the plant's slowest time constant: on plants with a pole at `0.99` or `0.999`, that check alone accepted constant and step inputs with relative Markov parameter errors up to `7e11`. That is why the excitation check comes first and the `B` and `D` check only backs it up.
+
+Float takes the smaller multiple so that a white or PRBS record is accepted up to about `3e6` samples; at `10 * eps * N` it would be refused from about `6e5`. The float threshold's margin over the largest float rounding level measured, again a sinusoid near the Nyquist frequency computed in float, is 2.9.
+
+**Known limit: a long record is refused once the threshold reaches its pivot ratio.** A white or PRBS float record is refused from about `3e6` samples: for white and PRBS inputs on the test plants the excitation check's pivot ratio was near one, and that of the `B` and `D` system was down to `0.71`. Since an offset lowers the excitation check's ratio, in double a PRBS input of amplitude one on an offset of `1e9` is refused from about `N = 4.5e5`. Such an offset already makes the model wrong at shorter lengths; see [Scaling the record](#scaling-the-record).
+
+**Known limit: a well-exciting band-limited input is refused, far more often in float.** Filtered noise, a chirp or a multisine over a band has past and future block rows that are nearly dependent, so its pivot ratio falls as the band narrows and as `i` grows, while the threshold grows with `N`. No threshold on this ratio avoids that: a sinusoid near the Nyquist frequency, which is not persistently exciting, reads as high as `0.69 * eps * N`, while a chirp record that was identified accurately read as low as `0.33 * eps` in float. Measured on twelve test plants at `N` of `1e3`, `1e4` and `1e5`, `i` of the default, `5`, `10` and `15`, noise-free and with innovations uniform on `±0.1`, counting only records whose model was accurate with both thresholds removed (relative Markov parameter error at most `1e-4` noise-free, `0.05` noisy):
+
+| Input | Double, refused | Float, refused |
+|-------|-----------------|----------------|
+| white, PRBS, square wave | 0 of 695 | 0 of 669 |
+| first-order filtered noise, held PRBS | 0 of 1,430 | 0 of 1,360 |
+| Butterworth-filtered noise, cutoffs `0.02` to `0.5` of the Nyquist frequency | 0 of 1,570 | 580 of 1,422 |
+| linear chirp | 71 of 625 | 153 of 523 |
+| 40-tone multisine over `0.1` or `0.5` of the Nyquist band | 64 of 464 | 249 of 368 |
+| other inputs: PRBS on an offset, multisines at their order, a mid-record step, scaled records | 0 of 2,180 | 221 of 771 |
+| every well-posed input measured | 135 of 6,964 | 1,203 of 5,113 |
+
+The refusals grow with `N` and `i`. In double they are chirps and band multisines, mostly at `i` of `10` and `15`: at `N = 1e5` and `i = 15`, 25 of 48 chirp and 24 of 24 multisine records, all but four of the double refusals noise-free. In float, second-order Butterworth noise with a cutoff of `0.05` of the Nyquist frequency was refused in 0 of 61 records at `N = 1e3`, 40 of 73 at `1e4` and 84 of 84 at `1e5`, and the float refusals over every input were 166, 412 and 625 at those lengths. Identify in double. With a band-limited input, keep `i` small, widen the input's band, or shorten the record.
+
+**Known limit: the checks read excitation and rank, not the noise level.** A short noisy record with a well-exciting input is accepted however far the noise moves the estimate. With inputs uniform on `±0.5` (white) or `±1` (PRBS) and innovations uniform on `±0.1`, a white input on a four-state single-input plant with poles `0.95 ± 0.2j` and `0.6 ± 0.3j`, at `N = 100` and `i = 5`, gave a relative Markov parameter error of `1.6e8`. On a two-input single-output plant with poles `0.999` and `0.99`, at `N = 100` and `i = 3`, a white input gave `424` and a PRBS input `28`. Validate a model from a short noisy record against data it was not identified from.
+
+**Known limit: a sinusoid that is quantized or was computed in a lower precision reads as exciting.** Rounded to float, a sum of fewer than `i` sinusoids carries rounding noise of about `1e-7` of its amplitude, and double reads that noise as excitation: the pivot ratios of such inputs were `1.4e-7` to `3.5e-4`, far above the double threshold, and every noise-free record was accepted, accurate to `7.9e-5`. With innovations uniform on `±0.1`, on twelve test plants at `N` from `100` to `2e4`, most noisy records were accepted as well, with median relative Markov parameter errors of `21` for one sinusoid, `0.77` for two and `0.57` for six, and errors up to `2.8e10`. A sinusoid quantized to 12 bits, as from a converter, behaves the same way in double: on a single-input plant at `N` from `1e3` to `1e5`, its pivot ratios were `2.1e-4` to `2.7e-4`, 45 of 54 records were accepted, the noise-free ones accurate to `1.2e-11` and the noisy ones with errors from `0.014` to `1.8`. Compute the input in the precision it is identified in, and do not rely on the check to refuse a measured sinusoid.
 
 ## Choosing the weighting
 
@@ -189,15 +214,33 @@ All three estimate the same model, and in a Monte Carlo study on a noisy test re
 
 ## Scaling the record
 
-The checks and thresholds above are relative, but not every part of the computation is invariant to the scale of the record. Scale each input and output to an order of one, and remove large offsets, before identification. Each of the following was measured on a noise-free two-input two-output test record at `i = 10`, with a relative Markov parameter error of at most `1e-8` counted as accurate:
+The checks and thresholds above are relative, but not every part of the computation is invariant to the scale of the record. Scale each input and output to an order of one, and remove large offsets, before identification. Each of the following was measured on a noise-free two-input two-output test record at `i = 10`, with scales from `1e-50` to `1e50` in steps of `10^0.25`, and a relative Markov parameter error of at most `1e-8` in double and `1e-6` in float counted as accurate. The bounds move with `i`: a single-input float record with its output scaled by `1e-13` was accurate at the default `i` and refused at `i = 4`.
 
-| Scaled | Accurate | Accepted but wrong | Refused |
-|--------|----------|--------------------|---------|
-| `U` and `Y` together | `1e-25.5` to `1e27.75` | `1e-27.25` to `1e-25.75` | `<= 1e-27.5`, `>= 1e28` |
-| `U` alone | `1e-12.75` to `1e13.75` | `<= 1e-13` | `>= 1e14` |
-| `Y` alone | `1e-27.5` to `1e25.5` | `1e25.75` to `1e29.75` | `>= 1e30` |
+| Scaled | Scalar | Accurate | Accepted but wrong | Refused |
+|--------|--------|----------|--------------------|---------|
+| `U` and `Y` together | double | `1e-25.5` to `1e27.75` | `<= 1e-25.75` | `>= 1e28` |
+| `U` and `Y` together | float | `1e-8` to `1e10.25` | `1e-18.25` to `1e-8.25` | `<= 1e-18.5`, `>= 1e10.5` |
+| `U` alone | double | `1e-12.75` to `1e13.75` | `<= 1e-13` | `>= 1e14` |
+| `U` alone | float | `1e-4` to `1e5` | `1e-18.25` to `1e-4.25` | `<= 1e-18.5`, `>= 1e5.25` |
+| `Y` alone | double | `1e-27.75` to `1e25.5` | `>= 1e25.75` | `<= 1e-28` |
+| `Y` alone | float | `1e-10.25` to `1e8` | `1e8.25` to `1e18` | `<= 1e-10.5`, `>= 1e18.25` |
 
-The widest band that returns a model that looks valid but is wrong is an input smaller than about `1e-13` relative to the output: such records are accepted with relative Markov parameter errors from `0.32` to `3.5e3`. The scale limits of the noise model and of the N4SID weighting are in [The noise model](#the-noise-model) and [Choosing the weighting](#choosing-the-weighting).
+Every record accepted but wrong had a relative Markov parameter error between `0.012` and `0.33`; the accurate ones were within `1.6e-15` in double and `6.8e-7` in float. The band a real record is most likely to fall into is an input far smaller than the output: below about `1e-13` of it in double, and below about `1e-4` in float. In float, a scale that takes a sample past about `3.4e38` makes it infinite, and the record is refused with `non_finite_sample`. The scale limits of the noise model and of the N4SID weighting are in [The noise model](#the-noise-model) and [Choosing the weighting](#choosing-the-weighting).
+
+An input offset that is large against the input's variation degrades the estimate before the excitation check refuses the record. Measured with a PRBS input of amplitude one on eight test plants, at `N` of `1e3`, `2e4` and `1e5` and `i` of the default, 4 and 12, 72 records per offset, every double record was accepted, with these relative Markov parameter errors:
+
+| Offset | Noise-free, median / max | Innovations uniform on `±0.1`, median / max | Noisy records with an error above `0.1` |
+|--------|--------------------------|---------------------------------------------|------------------------------------------|
+| none | `1.4e-14` / `5.1e-13` | `2.7e-3` / `1.5e-2` | 0 |
+| `1e3` | `1.0e-11` / `1.9e-10` | `2.4e-3` / `2.9e-2` | 0 |
+| `1e4` | `4.3e-11` / `1.4e-8` | `2.2e-3` / `0.34` | 4 |
+| `1e5` | `1.7e-10` / `2.4e-6` | `2.0e-3` / `3.5` | 7 |
+| `1e6` | `3.9e-9` / `3.8e-5` | `4.1e-3` / `35` | 14 |
+| `1e7` | `4.6e-8` / `2.9e-3` | `1.5e-2` / `351` | 24 |
+| `1e8` | `2.9e-6` / `1.8` | `0.13` / `3.5e3` | 40 |
+| `1e9` | `3.4e-4` / `67` | `1.3` / `3.5e4` | 53 |
+
+Up to an offset of `1e3` the noisy error stayed within a factor of 3.9 of the same record's without the offset. From `1e4` some noisy records are accepted with a wrong model, and from `1e8` some noise-free ones are too. In float, part of the records on an offset of `1e2` or `1e3` are refused and the rest are accepted with errors up to `0.19`; from `1e4` every float record is refused. Remove the offset before identification.
 
 ## Usage Example
 

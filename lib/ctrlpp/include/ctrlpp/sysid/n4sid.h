@@ -169,6 +169,8 @@ expected<n4sid_result<typename DerivedY::Scalar, NX, NU, NY>, sysid_error> n4sid
     auto const weighted = detail::weigh_projection(blocks, cfg.weighting);
     if(!weighted)
         return unexpected(weighted.error());
+    if(!detail::persistently_exciting(blocks, Y.cols()))
+        return unexpected(sysid_error::model_not_identified);
     auto subspace = detail::observability_from_svd<NX>(*weighted);
     if(!subspace)
         return unexpected(subspace.error());

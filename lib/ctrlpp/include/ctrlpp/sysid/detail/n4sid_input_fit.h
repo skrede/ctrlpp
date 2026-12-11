@@ -13,7 +13,10 @@
 
 #include <Eigen/Dense>
 
+#include <cmath>
+#include <limits>
 #include <cstddef>
+#include <type_traits>
 
 namespace ctrlpp::detail
 {
@@ -87,9 +90,35 @@ struct n4sid_input
     Matrix<Scalar, NY, NU> D;
 };
 
-// The rank is decided on unit-norm columns, so that a large input offset, which only scales columns, does not read as
-// missing excitation. The rounding level of an input that leaves [D; B] undetermined grows with the record length
-// (at most 0.46 eps N measured); exciting records, offsets up to 1e9 included, stay above 1.8e-10.
+// A pivot ratio of the record's LQ factor has a rounding level that grows with the sample count N: rank-deficient
+// inputs measured up to 0.69 eps N, where a sinusoid's phase is rounded. Float takes a smaller multiple so that a
+// white or PRBS record is still accepted up to about three million samples.
+template <typename Scalar>
+Scalar n4sid_rank_threshold(Eigen::Index samples)
+{
+    Scalar const factor = std::is_same_v<Scalar, float> ? Scalar{2} : Scalar{10};
+    return factor * Eigen::NumTraits<Scalar>::epsilon() * static_cast<Scalar>(samples);
+}
+
+// @cite vanoverscheedemoor1996 -- Definition 5, p. 39 (persistent excitation of order 2i: [U_f; U_p] of full row
+// rank 2mi), assumed by Theorems 11 and 12, pp. 104-106. L is lower triangular, so the rank of [U_f; U_p] is that
+// of the leading 2mi x 2mi block. Its rows are scaled to unit norm, so a channel's scale does not count.
+template <typename Scalar>
+bool persistently_exciting(const n4sid_blocks<Scalar>& blocks, Eigen::Index samples)
+{
+    Eigen::MatrixX<Scalar> const inputs = blocks.L.topLeftCorner(2 * blocks.r1, 2 * blocks.r1);
+    Eigen::VectorX<Scalar> const norms = inputs.rowwise().norm();
+    // A zero or subnormal row norm has a reciprocal that overflows and would put NaN into the QR; such a row is unexcited.
+    if(!(norms.array() >= std::numeric_limits<Scalar>::min()).all())
+        return false;
+    Eigen::ColPivHouseholderQR<Eigen::MatrixX<Scalar>> qr((norms.cwiseInverse().asDiagonal() * inputs).transpose());
+    qr.setThreshold(n4sid_rank_threshold<Scalar>(samples));
+    return qr.rank() == inputs.rows();
+}
+
+// The rank is decided on unit-norm columns, so that a difference in scale between the inputs does not count. The
+// rounding level of this system grows with the plant's slowest time constant as well as with N, so it backs up the
+// input's excitation check rather than replacing it.
 template <typename Scalar>
 expected<Eigen::VectorX<Scalar>, sysid_error> solve_kronecker_system(Eigen::MatrixX<Scalar> system, const Eigen::VectorX<Scalar>& rhs, Eigen::Index samples)
 {
@@ -98,15 +127,14 @@ expected<Eigen::VectorX<Scalar>, sysid_error> solve_kronecker_system(Eigen::Matr
         return unexpected(sysid_error::model_not_identified);
     system = system * norms.cwiseInverse().asDiagonal();
     Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixX<Scalar>> cod(system);
-    cod.setThreshold(Scalar{10} * Eigen::NumTraits<Scalar>::epsilon() * static_cast<Scalar>(samples));
+    cod.setThreshold(n4sid_rank_threshold<Scalar>(samples));
     if(cod.rank() < cod.cols())
         return unexpected(sysid_error::model_not_identified);
     return Eigen::VectorX<Scalar>{cod.solve(rhs).cwiseQuotient(norms)};
 }
 
 // @cite vanoverscheedemoor1996 -- Sec. 4.4.3, eqs. (4.55)-(4.61), pp. 125-127 (B and D by least squares on
-// vec P = [sum_k Q_k^T kron N_k] vec [D; B]). A rank-deficient system, as from an input that is not persistently
-// exciting, leaves [D; B] undetermined and is refused.
+// vec P = [sum_k Q_k^T kron N_k] vec [D; B]). A rank-deficient system leaves [D; B] undetermined and is refused.
 template <std::size_t NX, std::size_t NU, std::size_t NY, typename Scalar>
 expected<n4sid_input<Scalar, NX, NU, NY>, sysid_error> fit_input_matrices(const n4sid_regressors<Scalar>& regressors, const n4sid_state<Scalar, NX, NY>& state, Eigen::Index samples)
 {
@@ -132,15 +160,15 @@ expected<n4sid_input<Scalar, NX, NU, NY>, sysid_error> fit_input_matrices(const 
 }
 
 // @cite vanoverscheedemoor1996 -- p. 127 (x0 included in the simulation-error fit): the least-squares x0 of
-// the record minus the response of (A, B, C, D) from a zero state. An overflowed regressor C A^k is refused, since
-// the decomposition would turn it into a finite but meaningless x0.
+// the record minus the response of (A, B, C, D) from a zero state. A regressor C A^k whose squared norm overflows is
+// refused, since the decomposition would turn it into a finite but meaningless x0.
 template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY, typename DerivedY, typename DerivedU>
 expected<Vector<Scalar, NX>, sysid_error> fit_initial_state(
         const discrete_state_space<Scalar, NX, NU, NY>& sys, const Eigen::MatrixBase<DerivedY>& Y, const Eigen::MatrixBase<DerivedU>& U)
 {
     Eigen::MatrixX<Scalar> const free = Y - simulate_from_initial_state(sys, Vector<Scalar, NX>::Zero().eval(), U);
     Eigen::MatrixX<Scalar> const regressor = observability_matrix(sys.A, sys.C, Y.cols());
-    if(!regressor.allFinite())
+    if(!std::isfinite(regressor.squaredNorm()))
         return unexpected(sysid_error::model_not_identified);
     return Vector<Scalar, NX>{Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixX<Scalar>>(regressor).solve(free.reshaped())};
 }

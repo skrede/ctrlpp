@@ -752,6 +752,9 @@ TEST_CASE("n4sid refuses an input that leaves B and D undetermined", "[n4sid][re
     A << 0.8, 0.1, -0.2, 0.9;
 
     CHECK(refusal<2>(free_response(A, Eigen::MatrixXd::Identity(2, 2), Eigen::Vector2d{1.0, -1.0}, 500), zero, 6) == ctrlpp::sysid_error::model_not_identified);
+    Eigen::MatrixXd one_zero = U;
+    one_zero.row(1).setZero();
+    CHECK(refusal<2>(two_state_response(one_zero, 0.0), one_zero, 6) == ctrlpp::sysid_error::model_not_identified);
     CHECK(refusal<2>(two_state_response(constant, 0.0), constant, 6) == ctrlpp::sysid_error::model_not_identified);
     CHECK(refusal<2>(two_state_response(constant, 0.2), constant, 6) == ctrlpp::sysid_error::model_not_identified);
     CHECK(refusal<2>(two_state_response(duplicate, 0.0), duplicate, 6) == ctrlpp::sysid_error::model_not_identified);
@@ -759,10 +762,150 @@ TEST_CASE("n4sid refuses an input that leaves B and D undetermined", "[n4sid][re
     CHECK(ctrlpp::n4sid<2, 2, 2>(two_state_response(U, 0.0), U, {.block_rows = 6}).has_value());
 }
 
-// A constant input determines only the static gain D + C (I - A)^-1 B, not B and D, yet rounding leaves its Kronecker
-// system short of full rank by margins that vary with the record. PRBS on a 1e9 offset determines B and D, but its
-// unscaled Kronecker system is as nearly rank deficient as the constant input's.
-TEST_CASE("n4sid refuses constant and step inputs and accepts offset PRBS at every record length and block row count", "[n4sid][refusal]")
+// The excitation check scales each input row to unit norm, so one input far smaller or larger than another still
+// counts as exciting; without that scaling, both records below are refused.
+TEST_CASE("n4sid identifies a record whose inputs differ in scale by twelve orders of magnitude", "[n4sid]")
+{
+    auto const sys = probe_system();
+    Eigen::MatrixXd const U = two_input_record(2000);
+    Eigen::MatrixXd const Y = probe_response(U, 0.2);
+    Eigen::MatrixXd const truth = markov_parameters(sys.A, sys.B, sys.C, sys.D, 8);
+    auto const markov_error = [&](const Eigen::MatrixXd& inputs, double scale)
+    {
+        auto const result = ctrlpp::n4sid<3, 2, 2>(Y, inputs, {.block_rows = 10});
+        REQUIRE(result.has_value());
+        Eigen::MatrixXd B = result->system.B, D = result->system.D;
+        B.col(1) *= scale;
+        D.col(1) *= scale;
+        return (markov_parameters(result->system.A, B, result->system.C, D, 8) - truth).cwiseAbs().maxCoeff() / truth.cwiseAbs().maxCoeff();
+    };
+    double const reference = markov_error(U, 1.0);
+    for(double const scale : {1e-12, 1e12})
+    {
+        CAPTURE(scale);
+        Eigen::MatrixXd scaled = U;
+        scaled.row(1) *= scale;
+        CHECK(markov_error(scaled, scale) <= 1.1 * reference);
+    }
+}
+
+// Van Overschee and De Moor (1996), Definition 5, p. 39: an input is persistently exciting of order 2i when its 2i
+// block rows of past and future inputs have full row rank. Each input below falls short of that from the block row
+// count listed with it. On a plant this slow, the Kronecker system for B and D can still read such an input as full rank.
+TEST_CASE("n4sid refuses inputs that are not persistently exciting of order 2i on slow plants", "[n4sid][refusal]")
+{
+    struct shortfall
+    {
+        char const* name;
+        std::size_t from;
+        Eigen::RowVectorXd u;
+    };
+    Eigen::Index const samples = 2000;
+    auto const shape = [samples](auto value)
+    {
+        Eigen::RowVectorXd u(samples);
+        for(Eigen::Index k = 0; k < samples; ++k)
+            u(k) = value(k);
+        return u;
+    };
+    auto const tone = [](double w, double phase) { return [w, phase](Eigen::Index k) { return std::sin(w * static_cast<double>(k) + phase); }; };
+    std::array<shortfall, 9> const inputs{{
+            {"constant", 1, shape([](Eigen::Index) { return 1.0; })},
+            {"step", 2, shape([](Eigen::Index k) { return k == 0 ? 0.0 : 1.0; })},
+            {"ramp", 2, shape([](Eigen::Index k) { return static_cast<double>(k) / static_cast<double>(samples); })},
+            {"alternating", 1, shape([](Eigen::Index k) { return k % 2 == 0 ? -1.0 : 1.0; })},
+            {"period 3", 2, shape([](Eigen::Index k) { return k % 3 == 0 ? 1.0 : 0.0; })},
+            {"period 4", 2, shape([](Eigen::Index k) { return k % 4 < 2 ? 1.0 : -1.0; })},
+            {"one sinusoid", 2, shape(tone(0.3, 0.4))},
+            {"two sinusoids", 3, shape([s1 = tone(0.3, 0.4), s2 = tone(0.71, 1.0)](Eigen::Index k) { return s1(k) + s2(k); })},
+            {"six sinusoids", 7,
+                    shape(
+                            [](Eigen::Index k)
+                            {
+                                double sum = 0.0;
+                                for(std::int32_t f = 1; f <= 6; ++f)
+                                    sum += std::sin(0.21 * f * static_cast<double>(k) + f * f);
+                                return sum;
+                            })},
+    }};
+    auto const slow = [](const Eigen::RowVectorXd& u, double noise)
+    {
+        return ctrlpp::test::simulate_innovation(Eigen::Matrix<double, 1, 1>{0.999}, Eigen::Matrix<double, 1, 1>{0.5}, Eigen::Matrix<double, 1, 1>{1.0},
+                Eigen::Matrix<double, 1, 1>{0.2}, Eigen::Matrix<double, 1, 1>{0.3}, u, noise * ctrlpp::test::lcg(13, u.cols()));
+    };
+    Eigen::RowVectorXd const white = ctrlpp::test::lcg(7, samples);
+    // n4sid's default block row count at NX = 1 is 2.
+    for(std::size_t const block_rows : {std::size_t{0}, std::size_t{2}, std::size_t{4}, std::size_t{8}, std::size_t{16}})
+        for(double const noise : {0.0, 0.2})
+        {
+            CAPTURE(block_rows, noise);
+            CHECK(ctrlpp::n4sid<1, 1, 1>(slow(white, noise), white, {.block_rows = block_rows}).has_value());
+            for(auto const& input : inputs)
+            {
+                CAPTURE(input.name);
+                if(std::max(block_rows, std::size_t{2}) < input.from)
+                    continue;
+                CHECK(refusal<1, 1, 1>(slow(input.u, noise), input.u, block_rows) == ctrlpp::sysid_error::model_not_identified);
+            }
+        }
+}
+
+// On this plant the B and D check alone accepts one sinusoid per input, with or without an offset.
+TEST_CASE("n4sid refuses multi-input records that are not persistently exciting of order 2i on a slow plant", "[n4sid][refusal]")
+{
+    Eigen::MatrixXd A(2, 2), B(2, 2), D(2, 2);
+    A << 0.999, 0.01, 0.0, 0.99;
+    B << 0.5, 0.0, 0.3, 0.2;
+    D << 0.0, 0.1, 0.0, 0.0;
+    auto const slow = [&](const Eigen::MatrixXd& U, double noise)
+    { return ctrlpp::test::simulate_innovation(A, B, Eigen::MatrixXd::Identity(2, 2), D, 0.2 * Eigen::MatrixXd::Identity(2, 2), U, innovation(2, noise, U.cols())); };
+    Eigen::MatrixXd const white = two_input_record(2000);
+    Eigen::MatrixXd constant(2, 2000), duplicate = white, one_constant = white;
+    constant.row(0).setOnes();
+    constant.row(1).setConstant(2.0);
+    Eigen::MatrixXd step = constant;
+    step.col(0).setZero();
+    duplicate.row(1) = 2.0 * white.row(0);
+    one_constant.row(1).setOnes();
+    Eigen::MatrixXd tones(2, 2000);
+    for(Eigen::Index k = 0; k < tones.cols(); ++k)
+        for(Eigen::Index r = 0; r < 2; ++r)
+            tones(r, k) = std::sin((0.3 + 0.17 * static_cast<double>(r)) * static_cast<double>(k) + 0.4);
+    Eigen::MatrixXd const offset_tones = (tones.array() + 1.0).matrix();
+    for(std::size_t const block_rows : {std::size_t{0}, std::size_t{2}, std::size_t{4}, std::size_t{16}})
+        for(double const noise : {0.0, 0.2})
+        {
+            CAPTURE(block_rows, noise);
+            CHECK(ctrlpp::n4sid<2, 2, 2>(slow(white, noise), white, {.block_rows = block_rows}).has_value());
+            for(auto const& U : std::array<Eigen::MatrixXd, 6>{constant, step, duplicate, one_constant, tones, offset_tones})
+                CHECK(refusal<2>(slow(U, noise), U, block_rows) == ctrlpp::sysid_error::model_not_identified);
+        }
+}
+
+// A constant or step input on a plant with a time constant of a thousand samples, over records of ten and twenty time
+// constants.
+TEST_CASE("n4sid refuses constant and step inputs to a slow plant over long records", "[n4sid][refusal]")
+{
+    for(Eigen::Index const samples : {10000, 20000})
+    {
+        Eigen::RowVectorXd const constant = Eigen::RowVectorXd::Ones(samples);
+        Eigen::RowVectorXd step = constant;
+        step(0) = 0.0;
+        for(double const noise : {0.0, 0.2})
+            for(auto const& u : std::array<Eigen::RowVectorXd, 2>{constant, step})
+            {
+                CAPTURE(samples, noise);
+                Eigen::MatrixXd const Y = ctrlpp::test::simulate_innovation(Eigen::Matrix<double, 1, 1>{0.999}, Eigen::Matrix<double, 1, 1>{0.5}, Eigen::Matrix<double, 1, 1>{1.0},
+                        Eigen::Matrix<double, 1, 1>{0.2}, Eigen::Matrix<double, 1, 1>{0.3}, u, noise * ctrlpp::test::lcg(13, samples));
+                CHECK(refusal<1, 1, 1>(Y, u, 0) == ctrlpp::sysid_error::model_not_identified);
+                CHECK(refusal<1, 1, 1>(Y, u, 4) == ctrlpp::sysid_error::model_not_identified);
+            }
+    }
+}
+
+// A constant input determines only the static gain D + C (I - A)^-1 B, not B and D. PRBS on an offset of 1e3 determines
+// both, and is identified about as accurately as PRBS without one; at much larger offsets a noisy estimate degrades.
+TEST_CASE("n4sid refuses constant and step inputs and identifies offset PRBS at every record length and block row count", "[n4sid][refusal]")
 {
     auto const prbs = [](double offset, Eigen::Index samples)
     {
@@ -780,12 +923,23 @@ TEST_CASE("n4sid refuses constant and step inputs and accepts offset PRBS at eve
         return result ? std::optional<ctrlpp::sysid_error>{} : std::optional<ctrlpp::sysid_error>{result.error()};
     };
     auto const admitted = [](std::optional<ctrlpp::sysid_error> error) { return error != ctrlpp::sysid_error::too_few_samples && error != ctrlpp::sysid_error::block_rows_below_order; };
+    auto const markov_error = []<std::size_t NX, std::size_t NY>(const Eigen::MatrixXd& Y, const Eigen::RowVectorXd& u, std::size_t block_rows, const Eigen::MatrixXd& truth)
+    {
+        auto const result = ctrlpp::n4sid<NX, 1, NY>(Y, u, {.block_rows = block_rows});
+        REQUIRE(result.has_value());
+        auto const& m = result->system;
+        return (markov_parameters(m.A, m.B, m.C, m.D, 8) - truth).cwiseAbs().maxCoeff() / truth.cwiseAbs().maxCoeff();
+    };
+    auto const sys = probe_system();
+    Eigen::MatrixXd const siso_truth = markov_parameters(Eigen::MatrixXd{{0.8}}, Eigen::MatrixXd{{0.5}}, Eigen::MatrixXd{{1.0}}, Eigen::MatrixXd{{0.2}}, 8);
+    Eigen::MatrixXd const two_output_truth = markov_parameters(sys.A, Eigen::Vector3d{0.5, 0.3, 1.0}, sys.C, Eigen::Vector2d{0.1, 0.0}, 8);
     for(Eigen::Index const samples : {100, 1000, 5000})
     {
         Eigen::RowVectorXd const constant = Eigen::RowVectorXd::Ones(samples);
         Eigen::RowVectorXd step = constant;
         step(0) = 0.0;
-        Eigen::RowVectorXd const offset = prbs(1e9, samples);
+        Eigen::RowVectorXd const centered = prbs(0.0, samples);
+        Eigen::RowVectorXd const offset = prbs(1e3, samples);
         Eigen::RowVectorXd const white = ctrlpp::test::lcg(7, samples);
         for(std::size_t block_rows = 0; block_rows <= 12; block_rows += block_rows == 0 ? 2 : 1)
         {
@@ -796,15 +950,19 @@ TEST_CASE("n4sid refuses constant and step inputs and accepts offset PRBS at eve
                     CAPTURE(noise);
                     CHECK(decision.template operator()<1, 1>(siso(constant, noise), constant, block_rows) == ctrlpp::sysid_error::model_not_identified);
                     CHECK(decision.template operator()<1, 1>(siso(step, noise), step, block_rows) == ctrlpp::sysid_error::model_not_identified);
-                    CHECK_FALSE(decision.template operator()<1, 1>(siso(offset, noise), offset, block_rows).has_value());
                     CHECK_FALSE(decision.template operator()<1, 1>(siso(white, noise), white, block_rows).has_value());
+                    double const reference = markov_error.template operator()<1, 1>(siso(centered, noise), centered, block_rows, siso_truth);
+                    double const shifted = markov_error.template operator()<1, 1>(siso(offset, noise), offset, block_rows, siso_truth);
+                    CHECK(shifted <= (noise == 0.0 ? 1e-9 : 4.0 * reference));
                 }
             if(!admitted(decision.template operator()<3, 2>(two_output_response(white), white, block_rows)))
                 continue;
             CHECK(decision.template operator()<3, 2>(two_output_response(constant), constant, block_rows) == ctrlpp::sysid_error::model_not_identified);
             CHECK(decision.template operator()<3, 2>(two_output_response(step), step, block_rows) == ctrlpp::sysid_error::model_not_identified);
-            CHECK_FALSE(decision.template operator()<3, 2>(two_output_response(offset), offset, block_rows).has_value());
             CHECK_FALSE(decision.template operator()<3, 2>(two_output_response(white), white, block_rows).has_value());
+            double const reference = markov_error.template operator()<3, 2>(two_output_response(centered), centered, block_rows, two_output_truth);
+            double const shifted = markov_error.template operator()<3, 2>(two_output_response(offset), offset, block_rows, two_output_truth);
+            CHECK(shifted <= 4.0 * reference);
         }
     }
 }
@@ -857,6 +1015,97 @@ TEST_CASE("n4sid refuses a model whose simulation over the record overflows", "[
     auto const x0 = ctrlpp::detail::fit_initial_state(unstable, record, record);
     REQUIRE_FALSE(x0.has_value());
     CHECK(x0.error() == ctrlpp::sysid_error::model_not_identified);
+
+    // Every regressor entry 1.5^k is finite over a thousand samples, but its squared norm is not.
+    ctrlpp::discrete_state_space<double, 1, 1, 1> const growing{
+            Eigen::Matrix<double, 1, 1>{1.5}, Eigen::Matrix<double, 1, 1>{0.0}, Eigen::Matrix<double, 1, 1>{1.0}, Eigen::Matrix<double, 1, 1>{0.0}};
+    Eigen::RowVectorXd free(1000);
+    for(Eigen::Index k = 0; k < free.cols(); ++k)
+        free(k) = std::pow(1.5, static_cast<double>(k));
+    auto const overflowing = ctrlpp::detail::fit_initial_state(growing, free, Eigen::RowVectorXd::Zero(1000));
+    REQUIRE_FALSE(overflowing.has_value());
+    CHECK(overflowing.error() == ctrlpp::sysid_error::model_not_identified);
+}
+
+// The float rank threshold is 2 eps N against double's 10 eps N, so that a well-exciting float record is still
+// accepted at a million samples, where 10 eps N exceeds one.
+TEST_CASE("n4sid identifies a long float record and refuses float inputs that are not persistently exciting", "[n4sid][refusal]")
+{
+    auto const respond = [](double a, const Eigen::RowVectorXd& u)
+    {
+        return ctrlpp::test::simulate_innovation(Eigen::Matrix<double, 1, 1>{a}, Eigen::Matrix<double, 1, 1>{0.5}, Eigen::Matrix<double, 1, 1>{1.0}, Eigen::Matrix<double, 1, 1>{0.2},
+                Eigen::Matrix<double, 1, 1>{0.0}, u, Eigen::RowVectorXd::Zero(u.cols()));
+    };
+    Eigen::RowVectorXd const long_white = ctrlpp::test::lcg(7, 1000000);
+    auto const result = ctrlpp::n4sid<1, 1, 1>(respond(0.8, long_white).cast<float>().eval(), long_white.cast<float>().eval(), {.block_rows = 3});
+    REQUIRE(result.has_value());
+    auto const& m = result->system;
+    Eigen::MatrixXd const truth = markov_parameters(Eigen::MatrixXd{{0.8}}, Eigen::MatrixXd{{0.5}}, Eigen::MatrixXd{{1.0}}, Eigen::MatrixXd{{0.2}}, 8);
+    Eigen::MatrixXd const estimate = markov_parameters(m.A.cast<double>(), m.B.cast<double>(), m.C.cast<double>(), m.D.cast<double>(), 8);
+    CHECK((estimate - truth).cwiseAbs().maxCoeff() <= 1e-3 * truth.cwiseAbs().maxCoeff());
+
+    Eigen::RowVectorXd const white = ctrlpp::test::lcg(7, 2000);
+    Eigen::RowVectorXd const constant = Eigen::RowVectorXd::Ones(2000);
+    Eigen::RowVectorXf tone(2000);
+    for(Eigen::Index k = 0; k < tone.cols(); ++k)
+        tone(k) = std::sin(0.3f * static_cast<float>(k) + 0.4f);
+    for(std::size_t const block_rows : {std::size_t{0}, std::size_t{4}})
+    {
+        CAPTURE(block_rows);
+        CHECK(ctrlpp::n4sid<1, 1, 1>(respond(0.999, white).cast<float>().eval(), white.cast<float>().eval(), {.block_rows = block_rows}).has_value());
+        auto const flat = ctrlpp::n4sid<1, 1, 1>(respond(0.999, constant).cast<float>().eval(), constant.cast<float>().eval(), {.block_rows = block_rows});
+        REQUIRE_FALSE(flat.has_value());
+        CHECK(flat.error() == ctrlpp::sysid_error::model_not_identified);
+        auto const sinusoid = ctrlpp::n4sid<1, 1, 1>(respond(0.999, tone.cast<double>()).cast<float>().eval(), tone, {.block_rows = block_rows});
+        REQUIRE_FALSE(sinusoid.has_value());
+        CHECK(sinusoid.error() == ctrlpp::sysid_error::model_not_identified);
+    }
+}
+
+// A sinusoid near the Nyquist frequency has the largest rounding level measured for an input that is not
+// persistently exciting, about 0.5 to 0.7 eps N, so a rank threshold set below that would accept it.
+TEST_CASE("n4sid refuses a sinusoid near the Nyquist frequency in double and in float", "[n4sid][refusal]")
+{
+    Eigen::Index const samples = 2000;
+    Eigen::RowVectorXd tone(samples);
+    Eigen::RowVectorXf float_tone(samples);
+    for(Eigen::Index k = 0; k < samples; ++k)
+    {
+        tone(k) = std::sin(3.1 * static_cast<double>(k) + 0.3);
+        float_tone(k) = std::sin(3.1f * static_cast<float>(k) + 0.3f);
+    }
+    auto const respond = [](double a, const Eigen::RowVectorXd& u, double noise)
+    {
+        return ctrlpp::test::simulate_innovation(Eigen::Matrix<double, 1, 1>{a}, Eigen::Matrix<double, 1, 1>{0.5}, Eigen::Matrix<double, 1, 1>{1.0}, Eigen::Matrix<double, 1, 1>{0.2},
+                Eigen::Matrix<double, 1, 1>{0.3}, u, noise * ctrlpp::test::lcg(13, u.cols()));
+    };
+    for(double const a : {0.8, 0.999})
+        for(double const noise : {0.0, 0.2})
+        {
+            CAPTURE(a, noise);
+            CHECK(refusal<1, 1, 1>(respond(a, tone, noise), tone, 0) == ctrlpp::sysid_error::model_not_identified);
+            auto const result = ctrlpp::n4sid<1, 1, 1>(respond(a, float_tone.cast<double>(), noise).cast<float>().eval(), float_tone);
+            REQUIRE_FALSE(result.has_value());
+            CHECK(result.error() == ctrlpp::sysid_error::model_not_identified);
+        }
+}
+
+// The white input passes the excitation check; at four block rows a float output of 1e-13 leaves the B and D system
+// rank deficient, and without that check the model's Markov parameters were off by 80 percent.
+TEST_CASE("n4sid refuses a float record whose B and D system is rank deficient though its input is exciting", "[n4sid][refusal]")
+{
+    for(Eigen::Index const samples : {1000, 2000})
+        for(double const noise : {0.0, 0.2})
+        {
+            CAPTURE(samples, noise);
+            Eigen::RowVectorXd const white = ctrlpp::test::lcg(7, samples);
+            Eigen::MatrixXd const Y = 1e-13 *
+                    ctrlpp::test::simulate_innovation(Eigen::Matrix<double, 1, 1>{0.8}, Eigen::Matrix<double, 1, 1>{0.5}, Eigen::Matrix<double, 1, 1>{1.0},
+                            Eigen::Matrix<double, 1, 1>{0.2}, Eigen::Matrix<double, 1, 1>{0.3}, white, noise * ctrlpp::test::lcg(13, samples));
+            auto const result = ctrlpp::n4sid<1, 1, 1>(Y.cast<float>().eval(), white.cast<float>().eval(), {.block_rows = 4});
+            REQUIRE_FALSE(result.has_value());
+            CHECK(result.error() == ctrlpp::sysid_error::model_not_identified);
+        }
 }
 
 TEST_CASE("n4sid refuses a finite record whose LQ factor overflows", "[n4sid][refusal]")
