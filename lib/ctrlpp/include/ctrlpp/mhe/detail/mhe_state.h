@@ -6,6 +6,7 @@
 #include "ctrlpp/types.h"
 
 #include "ctrlpp/mpc/qp_types.h"
+#include "ctrlpp/mpc/qp_solver.h"
 
 #include "ctrlpp/estimation/ekf.h"
 
@@ -84,6 +85,7 @@ protected:
         , m_soft_penalty{config.soft_penalty}
         , m_step_count{0}
         , m_update_count{0}
+        , m_solver{detail::default_window_solver<Solver>(config.soft_constraints && (config.x_min || config.x_max))}
         , m_diagnostics{}
         , m_innovation{output_vector_t::Zero()}
     {

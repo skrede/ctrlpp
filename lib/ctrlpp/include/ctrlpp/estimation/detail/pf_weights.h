@@ -39,31 +39,28 @@ protected:
             this->m_health = pf_health::weights_reset;
     }
 
-    void resample_log()
+    bool resample_posterior()
     {
-        auto lin = this->log_to_linear();
         std::array<std::size_t, NP> indices{};
-        this->m_resampler.resample(lin, indices, this->m_rng);
+        this->m_resampler.resample(this->m_posterior_weights, indices, this->m_rng);
         this->reindex_particles(indices);
         this->apply_roughening();
-        if(!this->roughened_particles_kept())
-            return;
+        this->m_resampled = this->roughened_particles_kept();
+        return this->m_resampled;
+    }
 
-        Scalar log_uniform = -std::log(static_cast<Scalar>(NP));
-        this->m_log_weights.fill(log_uniform);
+    void resample_log()
+    {
+        this->m_posterior_weights = this->log_to_linear();
+        if(resample_posterior())
+            this->m_log_weights.fill(-std::log(static_cast<Scalar>(NP)));
     }
 
     void resample_linear()
     {
-        std::array<std::size_t, NP> indices{};
-        this->m_resampler.resample(this->m_linear_weights, indices, this->m_rng);
-        this->reindex_particles(indices);
-        this->apply_roughening();
-        if(!this->roughened_particles_kept())
-            return;
-
-        Scalar uniform = Scalar{1} / static_cast<Scalar>(NP);
-        this->m_linear_weights.fill(uniform);
+        this->m_posterior_weights = this->m_linear_weights;
+        if(resample_posterior())
+            this->m_linear_weights.fill(Scalar{1} / static_cast<Scalar>(NP));
     }
 
     // A -inf log-weight is a legitimate zero likelihood, so only NaN and +inf refuse the step.
@@ -152,6 +149,7 @@ protected:
         if(!stage_log_weights(z))
             return ctrlpp::unexpected(pf_update_error::non_finite_result);
         this->m_log_weights = this->m_staged_weights;
+        this->m_resampled = false;
         normalize_log_weights();
         if(compute_ess_from_log() < this->m_ess_threshold)
             resample_log();
@@ -163,6 +161,7 @@ protected:
         if(!stage_linear_weights(z))
             return ctrlpp::unexpected(pf_update_error::non_finite_result);
         this->m_linear_weights = this->m_staged_weights;
+        this->m_resampled = false;
         normalize_linear_weights();
         if(compute_ess_from_linear() < this->m_ess_threshold)
             resample_linear();

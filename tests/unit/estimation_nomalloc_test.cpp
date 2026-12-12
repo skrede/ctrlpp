@@ -49,7 +49,6 @@
 #include <cstddef>
 #include <utility>
 
-
 namespace
 {
 
@@ -93,31 +92,21 @@ struct linear_dynamics
 
 struct position_measurement
 {
-    auto operator()(const Vector<double, 2>& x) const -> Vector<double, 1>
-    {
-        return (Vector<double, 1>() << x(0)).finished();
-    }
+    auto operator()(const Vector<double, 2>& x) const -> Vector<double, 1> { return (Vector<double, 1>() << x(0)).finished(); }
 
-    auto jacobian(const Vector<double, 2>&) const -> Matrix<double, 1, 2>
-    {
-        return (Matrix<double, 1, 2>() << 1.0, 0.0).finished();
-    }
+    auto jacobian(const Vector<double, 2>&) const -> Matrix<double, 1, 2> { return (Matrix<double, 1, 2>() << 1.0, 0.0).finished(); }
 };
 
 struct gravity_measurement
 {
-    auto operator()(const Eigen::Quaternion<double>& q, const Vector<double, 3>&) const -> Vector<double, 3>
-    {
-        return q.toRotationMatrix().transpose().col(2);
-    }
+    auto operator()(const Eigen::Quaternion<double>& q, const Vector<double, 3>&) const -> Vector<double, 3> { return q.toRotationMatrix().transpose().col(2); }
 };
 
 struct rotation_dynamics
 {
     double dt = 0.01;
 
-    auto operator()(const Eigen::Quaternion<double>& q, const Vector<double, 3>& omega) const
-        -> Eigen::Quaternion<double>
+    auto operator()(const Eigen::Quaternion<double>& q, const Vector<double, 3>& omega) const -> Eigen::Quaternion<double>
     {
         const Vector<double, 3> phi = (omega * dt).eval();
         return (q * ctrlpp::so3::exp(phi)).normalized();
@@ -126,14 +115,10 @@ struct rotation_dynamics
 
 struct attitude_measurement
 {
-    auto operator()(const Eigen::Quaternion<double>& q) const -> Vector<double, 3>
-    {
-        return q.toRotationMatrix().transpose().col(2);
-    }
+    auto operator()(const Eigen::Quaternion<double>& q) const -> Vector<double, 3> { return q.toRotationMatrix().transpose().col(2); }
 };
 
 }
-
 
 // The negative control. Without it every case below can report zero
 // allocations while neither mechanism is capable of firing, which is a false
@@ -142,17 +127,18 @@ struct attitude_measurement
 // aligned_malloc bypasses operator new, so the sentinel covers what the counter
 // cannot see, and the counter covers every non-Eigen allocation the sentinel
 // cannot see.
-TEST_CASE("harness detects heap allocation",
-          "[estimation][hardening][nomalloc]")
+TEST_CASE("harness detects heap allocation", "[estimation][hardening][nomalloc]")
 {
     SECTION("global counter fires on operator new inside the armed window")
     {
-        std::size_t allocations = guarded_allocations([] {
-            // Call the replaced allocation function directly: unlike a
-            // new-expression, a plain function call cannot be elided.
-            void* heap_block = ::operator new(sizeof(double));
-            ::operator delete(heap_block);
-        });
+        std::size_t allocations = guarded_allocations(
+                []
+                {
+                    // Call the replaced allocation function directly: unlike a
+                    // new-expression, a plain function call cannot be elided.
+                    void* heap_block = ::operator new(sizeof(double));
+                    ::operator delete(heap_block);
+                });
 
         REQUIRE(allocations > 0);
     }
@@ -171,8 +157,7 @@ TEST_CASE("harness detects heap allocation",
     }
 }
 
-TEST_CASE("kalman_filter predict/update performs zero heap allocation",
-          "[kalman][hardening][nomalloc]")
+TEST_CASE("kalman_filter predict/update performs zero heap allocation", "[kalman][hardening][nomalloc]")
 {
     ctrlpp::discrete_state_space<double, 2, 1, 1> sys;
     sys.A << 1.0, 0.1, 0.0, 1.0;
@@ -184,8 +169,8 @@ TEST_CASE("kalman_filter predict/update performs zero heap allocation",
     Matrix<double, 1, 1> R;
     R << 1.0;
 
-    auto kf = ctrlpp::test::constructed(ctrlpp::kalman_filter<double, 2, 1, 1>::create(
-        sys, {.Q = Q, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0}));
+    auto kf = ctrlpp::test::constructed(
+            ctrlpp::kalman_filter<double, 2, 1, 1>::create(sys, {.Q = Q, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0}));
 
     const Vector<double, 1> u = Vector<double, 1>::Zero();
     const Vector<double, 1> z = (Vector<double, 1>() << 0.1).finished();
@@ -195,13 +180,15 @@ TEST_CASE("kalman_filter predict/update performs zero heap allocation",
 
     bool all_stepped = true;
     std::size_t allocations = 0;
-    allocations = guarded_allocations([&] {
-        for(int i = 0; i < 128; ++i)
-        {
-            kf.predict(u);
-            all_stepped = all_stepped && kf.update(z).has_value();
-        }
-    });
+    allocations = guarded_allocations(
+            [&]
+            {
+                for(int i = 0; i < 128; ++i)
+                {
+                    kf.predict(u);
+                    all_stepped = all_stepped && kf.update(z).has_value();
+                }
+            });
     REQUIRE_FALSE(ctrlpp_test::eigen_violation());
     REQUIRE(all_stepped);
 
@@ -209,17 +196,14 @@ TEST_CASE("kalman_filter predict/update performs zero heap allocation",
     REQUIRE(kf.state().allFinite());
 }
 
-TEST_CASE("ekf predict/update performs zero heap allocation",
-          "[ekf][hardening][nomalloc]")
+TEST_CASE("ekf predict/update performs zero heap allocation", "[ekf][hardening][nomalloc]")
 {
     Matrix<double, 2, 2> Q = Matrix<double, 2, 2>::Identity() * 0.01;
     Matrix<double, 1, 1> R;
     R << 1.0;
 
-    auto filter = ctrlpp::test::constructed(ctrlpp::ekf<double, 2, 1, 1, linear_dynamics, position_measurement>::create(
-        linear_dynamics{}, position_measurement{},
-        ctrlpp::ekf_config<double, 2, 1, 1>{
-            .Q = Q, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0}));
+    auto filter = ctrlpp::test::constructed(ctrlpp::ekf<double, 2, 1, 1, linear_dynamics, position_measurement>::create(linear_dynamics{}, position_measurement{},
+            ctrlpp::ekf_config<double, 2, 1, 1>{.Q = Q, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0}));
 
     const Vector<double, 1> u = Vector<double, 1>::Zero();
     const Vector<double, 1> z = (Vector<double, 1>() << 0.1).finished();
@@ -229,13 +213,15 @@ TEST_CASE("ekf predict/update performs zero heap allocation",
 
     bool all_stepped = true;
     std::size_t allocations = 0;
-    allocations = guarded_allocations([&] {
-        for(int i = 0; i < 128; ++i)
-        {
-            filter.predict(u);
-            all_stepped = all_stepped && filter.update(z).has_value();
-        }
-    });
+    allocations = guarded_allocations(
+            [&]
+            {
+                for(int i = 0; i < 128; ++i)
+                {
+                    filter.predict(u);
+                    all_stepped = all_stepped && filter.update(z).has_value();
+                }
+            });
     REQUIRE_FALSE(ctrlpp_test::eigen_violation());
     REQUIRE(all_stepped);
 
@@ -243,17 +229,14 @@ TEST_CASE("ekf predict/update performs zero heap allocation",
     REQUIRE(filter.state().allFinite());
 }
 
-TEST_CASE("ukf predict/update performs zero heap allocation",
-          "[ukf][hardening][nomalloc]")
+TEST_CASE("ukf predict/update performs zero heap allocation", "[ukf][hardening][nomalloc]")
 {
     Matrix<double, 2, 2> Q = Matrix<double, 2, 2>::Identity() * 0.01;
     Matrix<double, 1, 1> R;
     R << 1.0;
 
-    auto filter = ctrlpp::test::constructed(ctrlpp::ukf<double, 2, 1, 1, linear_dynamics, position_measurement>::create(
-        linear_dynamics{}, position_measurement{},
-        ctrlpp::ukf_config<double, 2, 1, 1>{
-            .Q = Q, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0}));
+    auto filter = ctrlpp::test::constructed(ctrlpp::ukf<double, 2, 1, 1, linear_dynamics, position_measurement>::create(linear_dynamics{}, position_measurement{},
+            ctrlpp::ukf_config<double, 2, 1, 1>{.Q = Q, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0}));
 
     const Vector<double, 1> u = Vector<double, 1>::Zero();
     const Vector<double, 1> z = (Vector<double, 1>() << 0.1).finished();
@@ -263,13 +246,15 @@ TEST_CASE("ukf predict/update performs zero heap allocation",
 
     bool all_stepped = true;
     std::size_t allocations = 0;
-    allocations = guarded_allocations([&] {
-        for(int i = 0; i < 128; ++i)
-        {
-            filter.predict(u);
-            all_stepped = all_stepped && filter.update(z).has_value();
-        }
-    });
+    allocations = guarded_allocations(
+            [&]
+            {
+                for(int i = 0; i < 128; ++i)
+                {
+                    filter.predict(u);
+                    all_stepped = all_stepped && filter.update(z).has_value();
+                }
+            });
     REQUIRE_FALSE(ctrlpp_test::eigen_violation());
     REQUIRE(all_stepped);
 
@@ -277,8 +262,7 @@ TEST_CASE("ukf predict/update performs zero heap allocation",
     REQUIRE(filter.state().allFinite());
 }
 
-TEST_CASE("mekf predict/update performs zero heap allocation",
-          "[mekf][hardening][nomalloc]")
+TEST_CASE("mekf predict/update performs zero heap allocation", "[mekf][hardening][nomalloc]")
 {
     using mekf_type = ctrlpp::mekf<double, 3, 3, gravity_measurement>;
 
@@ -297,13 +281,15 @@ TEST_CASE("mekf predict/update performs zero heap allocation",
 
     bool all_stepped = true;
     std::size_t allocations = 0;
-    allocations = guarded_allocations([&] {
-        for(int i = 0; i < 128; ++i)
-        {
-            filter.predict(omega);
-            all_stepped = all_stepped && filter.update(z).has_value();
-        }
-    });
+    allocations = guarded_allocations(
+            [&]
+            {
+                for(int i = 0; i < 128; ++i)
+                {
+                    filter.predict(omega);
+                    all_stepped = all_stepped && filter.update(z).has_value();
+                }
+            });
     REQUIRE_FALSE(ctrlpp_test::eigen_violation());
     REQUIRE(all_stepped);
 
@@ -311,8 +297,7 @@ TEST_CASE("mekf predict/update performs zero heap allocation",
     REQUIRE(filter.state().allFinite());
 }
 
-TEST_CASE("manifold_ukf predict/update performs zero heap allocation",
-          "[manifold_ukf][hardening][nomalloc]")
+TEST_CASE("manifold_ukf predict/update performs zero heap allocation", "[manifold_ukf][hardening][nomalloc]")
 {
     using mukf_type = ctrlpp::manifold_ukf<double, 3, rotation_dynamics, attitude_measurement>;
 
@@ -331,13 +316,15 @@ TEST_CASE("manifold_ukf predict/update performs zero heap allocation",
 
     bool all_stepped = true;
     std::size_t allocations = 0;
-    allocations = guarded_allocations([&] {
-        for(int i = 0; i < 128; ++i)
-        {
-            filter.predict(omega);
-            all_stepped = all_stepped && filter.update(z).has_value();
-        }
-    });
+    allocations = guarded_allocations(
+            [&]
+            {
+                for(int i = 0; i < 128; ++i)
+                {
+                    filter.predict(omega);
+                    all_stepped = all_stepped && filter.update(z).has_value();
+                }
+            });
     REQUIRE_FALSE(ctrlpp_test::eigen_violation());
     REQUIRE(all_stepped);
 
@@ -345,8 +332,7 @@ TEST_CASE("manifold_ukf predict/update performs zero heap allocation",
     REQUIRE(filter.state().allFinite());
 }
 
-TEST_CASE("complementary_filter update performs zero heap allocation",
-          "[complementary_filter][hardening][nomalloc]")
+TEST_CASE("complementary_filter update performs zero heap allocation", "[complementary_filter][hardening][nomalloc]")
 {
     ctrlpp::cf_config<double> cfg{.k_p = 2.0, .k_i = 0.005, .dt = 0.01};
 
@@ -361,10 +347,12 @@ TEST_CASE("complementary_filter update performs zero heap allocation",
 
     bool all_stepped = true;
     std::size_t allocations = 0;
-    allocations = guarded_allocations([&] {
-        for(int i = 0; i < 128; ++i)
-            all_stepped = all_stepped && filter.update(gyro, accel, 0.01).has_value();
-    });
+    allocations = guarded_allocations(
+            [&]
+            {
+                for(int i = 0; i < 128; ++i)
+                    all_stepped = all_stepped && filter.update(gyro, accel, 0.01).has_value();
+            });
     REQUIRE_FALSE(ctrlpp_test::eigen_violation());
     REQUIRE(all_stepped);
 
@@ -372,8 +360,7 @@ TEST_CASE("complementary_filter update performs zero heap allocation",
     REQUIRE(filter.state().allFinite());
 }
 
-TEST_CASE("particle_filter predict/update performs zero heap allocation and is seed-deterministic",
-          "[particle_filter][hardening][nomalloc]")
+TEST_CASE("particle_filter predict/update performs zero heap allocation and is seed-deterministic", "[particle_filter][hardening][nomalloc]")
 {
     constexpr std::size_t np = 256;
 
@@ -384,22 +371,22 @@ TEST_CASE("particle_filter predict/update performs zero heap allocation and is s
     // Force the resampling path on every update so the guard covers resample +
     // roughening (a positive ess_threshold up to NP always trips once weights
     // stop being uniform), not just the propagate/reweight step.
-    const auto make_config = [&] {
+    const auto make_config = [&]
+    {
         ctrlpp::pf_config<double, 2, 1, 1> cfg{};
         cfg.Q = Q;
         cfg.R = R;
         cfg.x0 = Vector<double, 2>::Zero();
         cfg.P0 = Matrix<double, 2, 2>::Identity();
         cfg.ess_threshold = static_cast<double>(np);
+        cfg.roughening_scale = 0.2;
         return cfg;
     };
 
-    auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<np>(
-        linear_dynamics{}, position_measurement{}, make_config(), std::mt19937_64{42}));
+    auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<np>(linear_dynamics{}, position_measurement{}, make_config(), std::mt19937_64{42}));
 
     // Second identically seeded filter for the repeatability assertion.
-    auto pf_repeat = ctrlpp::test::constructed(ctrlpp::make_particle_filter<np>(
-        linear_dynamics{}, position_measurement{}, make_config(), std::mt19937_64{42}));
+    auto pf_repeat = ctrlpp::test::constructed(ctrlpp::make_particle_filter<np>(linear_dynamics{}, position_measurement{}, make_config(), std::mt19937_64{42}));
 
     const Vector<double, 1> u = Vector<double, 1>::Zero();
     const Vector<double, 1> z = (Vector<double, 1>() << 0.1).finished();
@@ -411,20 +398,22 @@ TEST_CASE("particle_filter predict/update performs zero heap allocation and is s
 
     bool all_stepped = true;
     std::size_t allocations = 0;
-    allocations = guarded_allocations([&] {
-        for(int i = 0; i < 64; ++i)
-        {
-            pf.predict(u);
-            all_stepped = all_stepped && pf.update(z).has_value();
-            // The posterior-covariance accessor is inside the armed window
-            // because it is a steady-state read a control loop makes every step,
-            // and it walks the whole particle array forming an outer product per
-            // particle -- the shape most likely to reach for the heap if it were
-            // written with a dynamically sized temporary.
-            const Matrix<double, 2, 2> P = pf.covariance();
-            (void)P;
-        }
-    });
+    allocations = guarded_allocations(
+            [&]
+            {
+                for(int i = 0; i < 64; ++i)
+                {
+                    pf.predict(u);
+                    all_stepped = all_stepped && pf.update(z).has_value();
+                    // The posterior-covariance accessor is inside the armed window
+                    // because it is a steady-state read a control loop makes every step,
+                    // and it walks the whole particle array forming an outer product per
+                    // particle -- the shape most likely to reach for the heap if it were
+                    // written with a dynamically sized temporary.
+                    const Matrix<double, 2, 2> P = pf.covariance();
+                    (void)P;
+                }
+            });
     REQUIRE_FALSE(ctrlpp_test::eigen_violation());
     REQUIRE(all_stepped);
 

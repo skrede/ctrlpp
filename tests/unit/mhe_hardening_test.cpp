@@ -96,15 +96,9 @@ struct linear_dynamics
 
 struct position_measurement
 {
-    auto operator()(const ctrlpp::Vector<double, NX>& x) const -> ctrlpp::Vector<double, NY>
-    {
-        return (ctrlpp::Vector<double, NY>() << x(0)).finished();
-    }
+    auto operator()(const ctrlpp::Vector<double, NX>& x) const -> ctrlpp::Vector<double, NY> { return (ctrlpp::Vector<double, NY>() << x(0)).finished(); }
 
-    auto jacobian(const ctrlpp::Vector<double, NX>&) const -> ctrlpp::Matrix<double, NY, NX>
-    {
-        return (ctrlpp::Matrix<double, NY, NX>() << 1.0, 0.0).finished();
-    }
+    auto jacobian(const ctrlpp::Vector<double, NX>&) const -> ctrlpp::Matrix<double, NY, NX> { return (ctrlpp::Matrix<double, NY, NX>() << 1.0, 0.0).finished(); }
 };
 
 using MheType = ctrlpp::mhe<double, NX, NU, NY, N, ctrlpp::osqp_solver, linear_dynamics, position_measurement>;
@@ -202,7 +196,8 @@ TEST_CASE("MHE with NaN in measurement noise", "[mhe][hardening][negative]")
 
 TEST_CASE("MHE with inconsistent measurements", "[mhe][hardening][negative]")
 {
-    auto estimate_from = [](double sign) {
+    auto estimate_from = [](double sign)
+    {
         ctrlpp::mhe_config<double, NX, NU, NY, N> cfg;
         cfg.Q = ctrlpp::Matrix<double, NX, NX>::Identity() * 0.01;
         cfg.R = ctrlpp::Matrix<double, NY, NY>::Identity() * 0.1;
@@ -271,8 +266,7 @@ TEST_CASE("MHE linear system matches Kalman-like estimate", "[mhe][hardening][pr
     const ctrlpp::Matrix<double, NY, NU> D = ctrlpp::Matrix<double, NY, NU>::Zero();
 
     auto reference = ctrlpp::test::constructed(ctrlpp::kalman_filter<double, NX, NU, NY>::create(
-        ctrlpp::discrete_state_space<double, NX, NU, NY>{A, B, H, D},
-        ctrlpp::kalman_config<double, NX, NU, NY>{.Q = cfg.Q, .R = cfg.R, .x0 = cfg.x0, .P0 = cfg.P0}));
+            ctrlpp::discrete_state_space<double, NX, NU, NY>{A, B, H, D}, ctrlpp::kalman_config<double, NX, NU, NY>{.Q = cfg.Q, .R = cfg.R, .x0 = cfg.x0, .P0 = cfg.P0}));
 
     // True state: position 0, velocity 1 (constant velocity)
     ctrlpp::Vector<double, NX> x_true;
@@ -363,10 +357,8 @@ TEST_CASE("MHE state estimate converges to truth", "[mhe][hardening][convergence
         // improve, which is a statistic about one generator seed: a filter that
         // oscillates while slowly diverging can score more than half. This one
         // holds at EVERY step and in BOTH coordinates.
-        REQUIRE(std::abs(estimator.state()(0) - x_true(0))
-                <= reported_standard_errors * std::sqrt(estimator.covariance()(0, 0)));
-        REQUIRE(std::abs(estimator.state()(1) - x_true(1))
-                <= reported_standard_errors * std::sqrt(estimator.covariance()(1, 1)));
+        REQUIRE(std::abs(estimator.state()(0) - x_true(0)) <= reported_standard_errors * std::sqrt(estimator.covariance()(0, 0)));
+        REQUIRE(std::abs(estimator.state()(1) - x_true(1)) <= reported_standard_errors * std::sqrt(estimator.covariance()(1, 1)));
     }
 
     // The initial error of five was genuinely removed, and the reported
@@ -400,25 +392,14 @@ TEST_CASE("MHE with ill-conditioned process noise", "[mhe][hardening][robustness
 
     const double last_measurement = static_cast<double>(2 * N - 1) * measurement_step;
 
-    // The disposition, which is the case's real subject and which nothing read
-    // before. A process weight ten decades below its neighbor makes the window
-    // problem badly conditioned, and the backend says so: it reports an
-    // inaccurate solve rather than an optimal one, and it does NOT fall back.
-    // That is the honest report for this data and it is what a caller would act
-    // on.
-    CHECK(estimator.diagnostics().status == ctrlpp::solve_status::solved_inaccurate);
-    CHECK_FALSE(estimator.diagnostics().used_ekf_fallback);
-
-    // And the estimate is what the weighting DICTATES rather than merely finite.
-    // The two process variances differ by ten decades, so their inverses -- the
-    // penalties the window cost applies to a change in each coordinate -- differ
-    // by the same ten decades. The velocity is therefore allowed to travel
-    // across the window only that fraction of what the position travels, which
-    // is a statement about the RATIO of the weights and needs no chosen number.
-    const double weight_conditioning = cfg.Q(0, 0) / cfg.Q(1, 1);
-    const double position_travel = std::abs(estimator.state()(0) - estimator.arrival_state()(0));
-    CHECK(std::abs(estimator.state()(1) - estimator.arrival_state()(1))
-          <= position_travel / weight_conditioning);
+    // The disposition, which is the case's real subject. A process weight ten decades below its neighbor makes the
+    // window problem badly conditioned: OSQP does not reach the estimator's tolerance within its iteration budget, so
+    // the step falls back to the embedded EKF and says so. For this linear model the EKF's estimate is the window
+    // problem's exact optimum (OSQP needed about 300,000 iterations to reach it, to 5e-5 in the velocity), so the
+    // fallback costs no accuracy; the inaccurate iterate a looser tolerance accepted held the velocity at under half
+    // of it.
+    CHECK(estimator.diagnostics().status == ctrlpp::solve_status::error);
+    CHECK(estimator.diagnostics().used_ekf_fallback);
 
     // The position, whose weight is ordinary, tracks the measurement ramp. The
     // residual it is allowed is set by the measurement weight against the

@@ -50,15 +50,9 @@ struct linear_dynamics
 
 struct position_measurement
 {
-    auto operator()(const Vector<double, NX>& x) const -> Vector<double, NY>
-    {
-        return (Vector<double, NY>() << x(0)).finished();
-    }
+    auto operator()(const Vector<double, NX>& x) const -> Vector<double, NY> { return (Vector<double, NY>() << x(0)).finished(); }
 
-    auto jacobian(const Vector<double, NX>& /*x*/) const -> Matrix<double, NY, NX>
-    {
-        return (Matrix<double, NY, NX>() << 1.0, 0.0).finished();
-    }
+    auto jacobian(const Vector<double, NX>& /*x*/) const -> Matrix<double, NY, NX> { return (Matrix<double, NY, NX>() << 1.0, 0.0).finished(); }
 };
 
 using MheType = mhe<double, NX, NU, NY, N, osqp_solver, linear_dynamics, position_measurement>;
@@ -221,6 +215,54 @@ TEST_CASE("mhe soft box constraint does not drag the estimate to the box floor",
     REQUIRE(est(0) > cfg.x_min.value()(0) + 1.0);
     REQUIRE(est(0) < cfg.x_max.value()(0) - 1.0);
     REQUIRE_THAT(est(0), WithinAbs(0.5, 0.4));
+}
+
+TEST_CASE("mhe holds an active hard state bound", "[mhe][osqp][bounds]")
+{
+    mhe_config<double, NX, NU, NY, N> cfg;
+    cfg.Q = Matrix<double, NX, NX>::Identity() * 0.01;
+    cfg.R = Matrix<double, NY, NY>::Identity() * 0.1;
+    cfg.P0 = Matrix<double, NX, NX>::Identity() * 10.0;
+    cfg.x_min = Vector<double, NX>(-5.0, -5.0);
+    cfg.x_max = Vector<double, NX>(0.3, 5.0);
+    cfg.soft_constraints = false;
+    auto estimator = ctrlpp::test::constructed(MheType::create(linear_dynamics{}, position_measurement{}, cfg));
+
+    // The measurements put the unconstrained estimate at 0.5, above the position bound, so the bound is active.
+    const Vector<double, NY> z{0.5};
+    for(int i = 0; i < static_cast<int>(N) + 10; ++i)
+    {
+        estimator.predict(Vector<double, NU>::Zero());
+        REQUIRE(estimator.update(z).has_value());
+        if(i < static_cast<int>(N))
+            continue;
+        CHECK_FALSE(estimator.diagnostics().used_ekf_fallback);
+        CHECK(estimator.state()(0) <= 0.3 + 1e-5);
+        CHECK(estimator.state()(0) > 0.29);
+    }
+}
+
+TEST_CASE("mhe keeps every window residual inside a hard residual bound", "[mhe][osqp][bounds]")
+{
+    mhe_config<double, NX, NU, NY, N> cfg;
+    cfg.Q = Matrix<double, NX, NX>::Identity() * 0.01;
+    cfg.R = Matrix<double, NY, NY>::Identity() * 0.1;
+    cfg.P0 = Matrix<double, NX, NX>::Identity() * 10.0;
+    cfg.residual_bound = Vector<double, NY>{0.1};
+    auto estimator = ctrlpp::test::constructed(MheType::create(linear_dynamics{}, position_measurement{}, cfg));
+
+    // Measurements alternating 0.2 either side of 0.5 leave an unbounded estimate near 0.5, 0.2 from each one; the
+    // bound forces the window states to follow them to within 0.1.
+    for(int i = 0; i < static_cast<int>(N) + 10; ++i)
+    {
+        const Vector<double, NY> z{i % 2 == 0 ? 0.7 : 0.3};
+        estimator.predict(Vector<double, NU>::Zero());
+        REQUIRE(estimator.update(z).has_value());
+        if(i < static_cast<int>(N))
+            continue;
+        CHECK_FALSE(estimator.diagnostics().used_ekf_fallback);
+        CHECK(std::abs(z(0) - estimator.state()(0)) <= 0.1 + 1e-5);
+    }
 }
 
 TEST_CASE("mhe trajectory returns window states", "[mhe][osqp]")

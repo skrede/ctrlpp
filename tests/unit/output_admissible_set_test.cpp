@@ -30,8 +30,6 @@ namespace
 
 constexpr double dt = 0.1;
 constexpr double inf = std::numeric_limits<double>::infinity();
-// The QP encodes a polytope's absent lower side with this placeholder rather than -inf.
-constexpr double absent_lower_side = -1e20;
 
 template <std::size_t N>
 using polytope = ctrlpp::polytopic_set<double, N>;
@@ -64,8 +62,7 @@ struct box_bounds
 
 plant<2, 1> double_integrator()
 {
-    return {.A = (ctrlpp::Matrix<double, 2, 2>() << 1.0, dt, 0.0, 1.0).finished(),
-            .B = (ctrlpp::Matrix<double, 2, 1>() << 0.5 * dt * dt, dt).finished()};
+    return {.A = (ctrlpp::Matrix<double, 2, 2>() << 1.0, dt, 0.0, 1.0).finished(), .B = (ctrlpp::Matrix<double, 2, 1>() << 0.5 * dt * dt, dt).finished()};
 }
 
 template <std::size_t N, std::size_t M>
@@ -179,7 +176,7 @@ polytope<N> qp_terminal_rows(const ctrlpp::terminal_set<double, N>& tset, const 
         row_vector<N> const row = matrix.block(r, horizon * static_cast<int>(N), 1, static_cast<int>(N));
         if(std::isfinite(upper(r)))
             append_row<N>(rows, row, upper(r));
-        if(lower(r) != absent_lower_side)
+        if(std::isfinite(lower(r)))
             append_row<N>(rows, -row, -lower(r));
     }
     return rows;
@@ -527,8 +524,7 @@ TEST_CASE("The step budget refuses only below the last step the set needs, and i
 {
     auto const b = symmetric_bounds<2, 1>(1.0, 10.0);
     auto const solved = solve_case<2, 1>(double_integrator(), scalar(1.0), b);
-    auto const within = [&](std::int64_t budget)
-    { return ctrlpp::compute_output_admissible_set<double, 2, 1>(solved.A_K, solved.K, b.u_min, b.u_max, b.x_min, b.x_max, 1.0, budget); };
+    auto const within = [&](std::int64_t budget) { return ctrlpp::compute_output_admissible_set<double, 2, 1>(solved.A_K, solved.K, b.u_min, b.u_max, b.x_min, b.x_max, 1.0, budget); };
 
     auto const by_default = ctrlpp::compute_output_admissible_set<double, 2, 1>(solved.A_K, solved.K, b.u_min, b.u_max, b.x_min, b.x_max);
     REQUIRE(by_default.has_value());
@@ -611,7 +607,7 @@ TEST_CASE("terminal_ingredients carries the Riccati solve's own refusal", "[term
     SECTION("singular_a: a nilpotent A")
     {
         require_riccati_cause({.A = (ctrlpp::Matrix<double, 2, 2>() << 0.0, 1.0, 0.0, 0.0).finished(), .B = (ctrlpp::Matrix<double, 2, 1>() << 0.0, 1.0).finished()}, Q,
-                              ctrlpp::dare_error::singular_a);
+                ctrlpp::dare_error::singular_a);
     }
 
     SECTION("non_stabilizable: a zero state weight on a Jordan block at one")

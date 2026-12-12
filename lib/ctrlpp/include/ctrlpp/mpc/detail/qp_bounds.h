@@ -101,9 +101,8 @@ inline void set_ellipsoidal_bounds(Eigen::VectorX<Scalar>& l, Eigen::VectorX<Sca
 template <typename Scalar, std::size_t NX>
 inline void set_polytopic_bounds(Eigen::VectorX<Scalar>& l, Eigen::VectorX<Scalar>& u, Eigen::Index& row, const polytopic_set<Scalar, NX>& s)
 {
-    constexpr Scalar large_bound = Scalar{1e20};
     Eigen::Index n_faces = s.H.rows();
-    l.segment(row, n_faces).setConstant(-large_bound);
+    l.segment(row, n_faces).setConstant(-std::numeric_limits<Scalar>::infinity());
     u.segment(row, n_faces) = s.h;
     row += n_faces;
 }

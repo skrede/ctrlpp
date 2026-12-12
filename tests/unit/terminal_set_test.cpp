@@ -14,6 +14,7 @@
 #include <cmath>
 #include <limits>
 #include <cstddef>
+#include <optional>
 
 namespace
 {
@@ -278,13 +279,13 @@ TEST_CASE("MPC with terminal_ingredients integration", "[terminal_set][mpc]")
     REQUIRE(ti.has_value());
 
     ctrlpp::mpc_config<double, NX, NU> cfg{
-        .horizon = N,
-        .Q = Q,
-        .R = R,
-        .Qf = ti->Qf,
-        .u_min = u_min,
-        .u_max = u_max,
-        .terminal_constraint_set = ctrlpp::terminal_set<double, NX>{ti->set},
+            .horizon = N,
+            .Q = Q,
+            .R = R,
+            .Qf = ti->Qf,
+            .u_min = u_min,
+            .u_max = u_max,
+            .terminal_constraint_set = ctrlpp::terminal_set<double, NX>{ti->set},
     };
 
     auto controller_result = OsqpMpc::create(sys, cfg);
@@ -317,12 +318,12 @@ TEST_CASE("MPC with polytopic terminal set", "[terminal_set][mpc]")
     ctrlpp::polytopic_set<double, NX> pset{.H = H_term, .h = h_term};
 
     ctrlpp::mpc_config<double, NX, NU> cfg{
-        .horizon = N,
-        .Q = Eigen::Matrix2d::Identity(),
-        .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
-        .u_min = (Eigen::Matrix<double, 1, 1>() << -5.0).finished(),
-        .u_max = (Eigen::Matrix<double, 1, 1>() << 5.0).finished(),
-        .terminal_constraint_set = ctrlpp::terminal_set<double, NX>{pset},
+            .horizon = N,
+            .Q = Eigen::Matrix2d::Identity(),
+            .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
+            .u_min = (Eigen::Matrix<double, 1, 1>() << -5.0).finished(),
+            .u_max = (Eigen::Matrix<double, 1, 1>() << 5.0).finished(),
+            .terminal_constraint_set = ctrlpp::terminal_set<double, NX>{pset},
     };
 
     auto controller_result = OsqpMpc::create(sys, cfg);
@@ -352,9 +353,9 @@ TEST_CASE("MPC backward compatibility without terminal_constraint_set", "[termin
 
     // Config without terminal set -- should produce same results as before
     ctrlpp::mpc_config<double, NX, NU> cfg{
-        .horizon = N,
-        .Q = Eigen::Matrix2d::Identity(),
-        .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
+            .horizon = N,
+            .Q = Eigen::Matrix2d::Identity(),
+            .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
     };
 
     auto controller_result = OsqpMpc::create(sys, cfg);
@@ -378,20 +379,20 @@ TEST_CASE("Per-state soft penalty", "[terminal_set][mpc]")
     per_state << 1e5, 1e2; // position penalized more than velocity
 
     ctrlpp::mpc_config<double, NX, NU> cfg_per_state{
-        .horizon = N,
-        .Q = Eigen::Matrix2d::Identity(),
-        .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
-        .x_min = (Eigen::Vector2d() << -2.0, -2.0).finished(),
-        .x_max = (Eigen::Vector2d() << 2.0, 2.0).finished(),
-        .soft_state_penalty = per_state,
+            .horizon = N,
+            .Q = Eigen::Matrix2d::Identity(),
+            .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
+            .x_min = (Eigen::Vector2d() << -2.0, -2.0).finished(),
+            .x_max = (Eigen::Vector2d() << 2.0, 2.0).finished(),
+            .soft_state_penalty = per_state,
     };
 
     ctrlpp::mpc_config<double, NX, NU> cfg_uniform{
-        .horizon = N,
-        .Q = Eigen::Matrix2d::Identity(),
-        .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
-        .x_min = (Eigen::Vector2d() << -2.0, -2.0).finished(),
-        .x_max = (Eigen::Vector2d() << 2.0, 2.0).finished(),
+            .horizon = N,
+            .Q = Eigen::Matrix2d::Identity(),
+            .R = (Eigen::Matrix<double, 1, 1>() << 0.1).finished(),
+            .x_min = (Eigen::Vector2d() << -2.0, -2.0).finished(),
+            .x_max = (Eigen::Vector2d() << 2.0, 2.0).finished(),
     };
 
     auto ctrl_ps_result = OsqpMpc::create(sys, cfg_per_state);
@@ -411,4 +412,59 @@ TEST_CASE("Per-state soft penalty", "[terminal_set][mpc]")
 
     // Per-state and uniform should produce different costs
     CHECK(ctrl_ps.diagnostics().cost != ctrl_uni.diagnostics().cost);
+}
+
+TEST_CASE("compute_ellipsoidal_set refuses a NaN bound instead of dropping its face", "[terminal_set]")
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const Eigen::Matrix2d P = Eigen::Matrix2d::Identity();
+    Eigen::Matrix<double, 1, 2> K;
+    K << 0.1, 0.0;
+    const Eigen::Matrix<double, 1, 1> u_min = Eigen::Matrix<double, 1, 1>::Constant(-10.0);
+    const Eigen::Matrix<double, 1, 1> u_max = Eigen::Matrix<double, 1, 1>::Constant(10.0);
+    const Eigen::Vector2d x_min{-1.0, -1.0};
+    const Eigen::Vector2d x_max{1.0, 1.0};
+
+    SECTION("a NaN state bound")
+    {
+        auto eset = ctrlpp::compute_ellipsoidal_set<double, NX, NU>(P, K, u_min, u_max, Eigen::Vector2d{nan, -1.0}, x_max);
+        REQUIRE_FALSE(eset.has_value());
+        CHECK(eset.error() == ctrlpp::terminal_set_error::non_finite_input);
+    }
+
+    SECTION("a NaN input bound")
+    {
+        auto eset = ctrlpp::compute_ellipsoidal_set<double, NX, NU>(P, K, u_min, Eigen::Matrix<double, 1, 1>::Constant(nan), x_min, x_max);
+        REQUIRE_FALSE(eset.has_value());
+        CHECK(eset.error() == ctrlpp::terminal_set_error::non_finite_input);
+    }
+
+    SECTION("a non-finite P")
+    {
+        Eigen::Matrix2d corrupt = P;
+        corrupt(0, 1) = nan;
+        auto eset = ctrlpp::compute_ellipsoidal_set<double, NX, NU>(corrupt, K, u_min, u_max, x_min, x_max);
+        REQUIRE_FALSE(eset.has_value());
+        CHECK(eset.error() == ctrlpp::terminal_set_error::non_finite_input);
+    }
+}
+
+TEST_CASE("a polytopic terminal set poses its absent lower sides as -infinity", "[terminal_set]")
+{
+    constexpr int horizon = 5;
+    Eigen::Matrix<double, Eigen::Dynamic, 2> H(4, 2);
+    H << 1.0, 0.0, -1.0, 0.0, 0.0, 1.0, 0.0, -1.0;
+    const std::optional<ctrlpp::terminal_set<double, NX>> terminal{ctrlpp::polytopic_set<double, NX>{H, Eigen::Vector4d::Ones()}};
+    const std::optional<Eigen::Vector2d> no_state{};
+    const std::optional<Eigen::Matrix<double, 1, 1>> no_input{};
+
+    const auto layout = ctrlpp::detail::constraint_layout<double, NX, NU>(horizon, no_state, no_state, false, no_input, no_input, no_input, terminal);
+    const auto [lower, upper] =
+            ctrlpp::detail::build_bounds_vectors<double, NX, NU>(horizon, Eigen::Vector2d::Zero(), no_state, no_state, false, no_input, no_input, no_input, terminal);
+
+    for(Eigen::Index r = layout.terminal_row; r < layout.terminal_row + 4; ++r)
+    {
+        CHECK(lower(r) == -std::numeric_limits<double>::infinity());
+        CHECK(upper(r) == 1.0);
+    }
 }

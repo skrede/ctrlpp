@@ -39,6 +39,13 @@ bool rate_bound_is_valid(const std::optional<Bound>& du_max)
     return !du_max || (du_max->array() >= 0).all();
 }
 
+// The nonlinear rate rows are evaluated as du - du_max, which an infinite entry leaves non-finite.
+template <typename Bound>
+bool nonlinear_rate_bound_is_valid(const std::optional<Bound>& du_max)
+{
+    return !du_max || du_max->allFinite();
+}
+
 template <typename Penalty>
 bool penalty_is_valid(const Penalty& penalty)
 {
@@ -121,6 +128,8 @@ construction_refusal refused_terminal_set(const polytopic_set<Scalar, NX>& set)
         return controller_construction_error::mismatched_terminal_set;
     if(!set.H.allFinite() || set.h.array().isNaN().any())
         return controller_construction_error::non_finite_terminal_set;
+    if((set.h.array() == -std::numeric_limits<Scalar>::infinity()).any())
+        return controller_construction_error::empty_terminal_set;
     return std::nullopt;
 }
 
@@ -152,6 +161,8 @@ expected<Config, controller_construction_error> admit_nmpc_config(const Config& 
     Config admitted{config};
     if(const auto refusal = refused_bounds(admitted))
         return unexpected(*refusal);
+    if(!nonlinear_rate_bound_is_valid(admitted.du_max))
+        return unexpected(controller_construction_error::invalid_rate_bound);
     if(const auto refusal = refused_cost_weights(admitted))
         return unexpected(*refusal);
     if(!nmpc_penalties_are_valid(admitted))

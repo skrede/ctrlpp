@@ -61,7 +61,7 @@ template <typename Scalar>
 struct nlp_result
 {
     nlp_result()
-        : status{}
+        : status{solve_status::error}
         , x{}
         , objective{}
         , solve_time{}

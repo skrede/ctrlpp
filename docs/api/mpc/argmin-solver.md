@@ -84,7 +84,7 @@ struct argmin_timed_settings : argmin_settings<Scalar> {
 |-------|---------|---------|
 | `ftol_rel` | `1e-6` | relative objective-change threshold (argmin's relative objective criterion) |
 | `xtol_rel` | `1e-6` | relative step threshold (argmin's relative step criterion) |
-| `max_eval` | `500` | cap on argmin iterations, not on function evaluations |
+| `max_eval` | `500` | cap on argmin iterations, not on function evaluations; `0` runs none, and a negative value is refused at `setup` |
 | `constraint_tol` | `1e-8` | argmin's constraint and feasibility tolerance; a value of `0` or below keeps argmin's own defaults. Ignored with `Constrained = false` |
 | `warm_start` | `curvature` | what a solve keeps from the previous one, below |
 | `kkt_tol` | `1e-5` | threshold on argmin's gradient criterion, the composite KKT residual (the largest of the stationarity and feasibility legs) in the infinity norm; absolute, not relative. The default is the backend's own, the `pgtol` default of Byrd, Lu, Nocedal and Zhu (1995) |
@@ -144,13 +144,14 @@ order:
 
 | Condition | `argmin_setup_error` |
 |-----------|----------------------|
+| a negative `max_eval`, which argmin would read as an unsigned budget of about four billion iterations | `invalid_settings` |
 | `Constrained = false` and `n_constraints > 0` | `constraints_unsupported` |
 | a fixed `NV` and `n_vars != NV` | `dimension_mismatch` |
 | a fixed `MaxM` and more partitioned rows than `MaxM` | `constraint_cap_exceeded` |
 | more equality rows than `n_vars`, which argmin's active-set QP cannot take | `equality_rows_exceed_dimension` |
 
 The enumerators are declared in the order `constraints_unsupported`, `constraint_cap_exceeded`, `dimension_mismatch`,
-`equality_rows_exceed_dimension`. A row whose `c_lower` equals its `c_upper` is an equality; any other row is
+`equality_rows_exceed_dimension`, `invalid_settings`. A row whose `c_lower` equals its `c_upper` is an equality; any other row is
 partitioned into one inequality per finite side, so a two-sided row counts twice. Bounds on the decision variables do
 not count. A controller turns a refusal into the `argmin_setup_error` alternative of its `construction_error`.
 
@@ -161,7 +162,7 @@ not count. A controller turns a refusal into the `argmin_setup_error` alternativ
 | `setup` | `expected<void, argmin_setup_error> setup(const problem_type&)` | Admits the problem, binds the bridge to it and discards any earlier driver |
 | `solve` | `nlp_result<Scalar> solve(const nlp_update<Scalar>&)` | Solves from `update.x0` within the settings' budget |
 | `solve_into` | `nlp_result<Scalar> solve_into(const nlp_update<Scalar>&, Eigen::Ref<Eigen::VectorX<Scalar>> solution)` | As `solve`, but writes the primal into `solution`, which must already have the problem's dimension, and leaves the result's `x` empty |
-| `step` | `nlp_result<Scalar> step(const nlp_update<Scalar>&, std::int32_t max_steps)` | Restarts from `update.x0` and runs at most `max_steps` iterations |
+| `step` | `nlp_result<Scalar> step(const nlp_update<Scalar>&, std::int32_t max_steps)` | Restarts from `update.x0` and runs at most `max_steps` iterations; a negative `max_steps` reports `solve_status::error` without stepping |
 
 The problem is held by reference and must outlive the solver's use of it. The bridge reads `cost_cb` and `gradient_cb`,
 and `constraints_cb` with `Constrained = true`; `gradient_cb` must be set. It reads `constraint_jacobian_cb` when one is
@@ -264,8 +265,8 @@ bounds alone, or inside `argmin_auglag`.
 
 `setup` checks the shapes the table above lists and nothing more: the lengths of `x_lower`, `x_upper`, `c_lower` and
 `c_upper` are not compared with `n_vars` and `n_constraints`. `solve`, `solve_into` and `step` do not check the length
-of `update.x0`, nor, for `solve_into`, that of `solution`. A `solve` before the first successful `setup` reads a problem
-that was never bound and is undefined behavior; it does not report `solve_status::error`. A `setup` refused after an
+of `update.x0`, nor, for `solve_into`, that of `solution`. A `solve`, `solve_into` or `step` before the first successful
+`setup` reports `solve_status::error` and touches nothing. A `setup` refused after an
 earlier successful one leaves the earlier problem posed, and the next `solve` answers it. The controllers never reach
 these cases: they set up at construction, refuse a controller whose setup was refused, and pass vectors of the posed
 dimension.

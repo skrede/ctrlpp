@@ -4,6 +4,7 @@
 // @cite stellato2020 -- Stellato, Banjac, Goulart, Bemporad & Boyd, "OSQP: An Operator Splitting Solver for Quadratic Programs", Math. Prog. Comp. 12(4):637-672, 2020
 
 #include "ctrlpp/mpc/qp_types.h"
+#include "ctrlpp/mpc/qp_solver.h"
 #include "ctrlpp/mpc/osqp_options.h"
 
 #include "ctrlpp/mpc/detail/osqp_refine.h"
@@ -80,7 +81,8 @@ public:
         if(osqp_update_data_vec(m_solver.get(), q, stage(update.l, m_osqp_lower, detail::to_osqp_lower), stage(update.u, m_osqp_upper, detail::to_osqp_upper)) != 0)
             return {};
 
-        if(update.warm_x.size() > 0 || update.warm_y.size() > 0)
+        // osqp_warm_start switches OSQP's warm starting on, so it is not called when the options turn it off.
+        if(m_options.warm_starting && (update.warm_x.size() > 0 || update.warm_y.size() > 0))
             osqp_warm_start(m_solver.get(), update.warm_x.size() > 0 ? update.warm_x.data() : nullptr, update.warm_y.size() > 0 ? update.warm_y.data() : nullptr);
 
         osqp_solve(m_solver.get());
@@ -140,6 +142,7 @@ private:
             settings->verbose = m_options.verbose;
             settings->warm_starting = m_options.warm_starting;
             settings->polishing = m_options.polishing;
+            settings->check_termination = m_options.check_termination;
         }
         return settings;
     }
@@ -169,6 +172,23 @@ private:
         return {};
     }
 };
+
+namespace detail
+{
+
+// The window's solution is the estimate itself. Without slacks OSQP's 1e-3 stopping test is too loose: with inactive
+// hard bounds on a double integrator it left the estimate 0.69 posterior standard deviations from the optimum, and
+// 1e-6 left 4.5e-5, at 25 to 74 iterations. A softened window gained nothing measurable from 1e-6 and took 4.6 to 7
+// times the iterations, with EKF fallbacks 1e-3 did not have, so it keeps the default.
+template <>
+inline osqp_solver default_window_solver<osqp_solver>(bool softened)
+{
+    if(softened)
+        return osqp_solver{};
+    return osqp_solver{osqp_options{.eps_abs = 1e-6, .eps_rel = 1e-6}};
+}
+
+}
 
 }
 

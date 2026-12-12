@@ -6,6 +6,7 @@
 #include "ctrlpp/estimation/resampling/systematic_resampling.h"
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
@@ -59,8 +60,9 @@ TEST_CASE("particle filter ESS-adaptive resampling triggers correctly")
     Matrix<double, 1, 1> R;
     R << 0.001; // Very small measurement noise -> high info -> ESS drops
 
-    auto pf = ctrlpp::test::constructed(make_particle_filter<200>(
-        dyn, meas, pf_config<double, 2, 1, 1>{.Q = Matrix<double, 2, 2>::Identity() * 0.01, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0}, std::mt19937_64{55}));
+    auto pf = ctrlpp::test::constructed(make_particle_filter<200>(dyn, meas,
+            pf_config<double, 2, 1, 1>{.Q = Matrix<double, 2, 2>::Identity() * 0.01, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0},
+            std::mt19937_64{55}));
 
     Vector<double, 1> u = Vector<double, 1>::Zero();
     pf.predict(u);
@@ -84,10 +86,10 @@ TEST_CASE("particle filter roughening prevents impoverishment")
     Matrix<double, 1, 1> R;
     R << 0.001;
 
-    auto pf = ctrlpp::test::constructed(make_particle_filter<100>(
-        dyn, meas,
-        pf_config<double, 2, 1, 1>{.Q = Matrix<double, 2, 2>::Identity() * 0.01, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0, .roughening_scale = 0.5},
-        std::mt19937_64{88}));
+    auto pf = ctrlpp::test::constructed(make_particle_filter<100>(dyn, meas,
+            pf_config<double, 2, 1, 1>{
+                    .Q = Matrix<double, 2, 2>::Identity() * 0.01, .R = R, .x0 = Vector<double, 2>::Zero(), .P0 = Matrix<double, 2, 2>::Identity() * 10.0, .roughening_scale = 0.5},
+            std::mt19937_64{88}));
 
     Vector<double, 1> u = Vector<double, 1>::Zero();
     pf.predict(u);
@@ -214,5 +216,80 @@ TEST_CASE("particle filter linear-weight mode works for small particle count")
         auto est = pf.state();
         CHECK(std::isfinite(est(0)));
         CHECK(std::isfinite(est(1)));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Estimate timing and the roughening default
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+constexpr std::size_t timing_np = 64;
+using timing_pf = particle_filter<double, 2, 1, 1, timing_np, pf_linear_dynamics, pf_position_measurement>;
+
+// Two filters with one seed draw the same particles and weights; a threshold of zero never resamples, and one above NP
+// always does, since the effective sample size lies in [1, NP].
+timing_pf make_timing_filter(double ess_threshold, weight_representation weights)
+{
+    Matrix<double, 1, 1> R;
+    R << 0.05;
+    return ctrlpp::test::constructed(timing_pf::create(pf_linear_dynamics{}, pf_position_measurement{},
+            pf_config<double, 2, 1, 1>{.Q = Matrix<double, 2, 2>::Identity() * 0.01,
+                    .R = R,
+                    .x0 = Vector<double, 2>::Zero(),
+                    .P0 = Matrix<double, 2, 2>::Identity(),
+                    .ess_threshold = ess_threshold,
+                    .weights = weights},
+            std::mt19937_64{21}));
+}
+
+}
+
+TEST_CASE("particle filter reads its estimate before resampling", "[particle_filter][estimate]")
+{
+    const auto mode = GENERATE(weight_representation::log, weight_representation::linear);
+    auto kept = make_timing_filter(0.0, mode);
+    auto resampled = make_timing_filter(static_cast<double>(timing_np) + 1.0, mode);
+    const Vector<double, 1> u = Vector<double, 1>::Zero();
+    Vector<double, 1> z;
+    z << 0.7;
+
+    kept.predict(u);
+    resampled.predict(u);
+    REQUIRE(kept.update(z).has_value());
+    REQUIRE(resampled.update(z).has_value());
+
+    CHECK((resampled.weighted_mean() - kept.weighted_mean()).norm() <= 1e-14);
+    CHECK((resampled.covariance() - kept.covariance()).norm() <= 1e-14);
+    CHECK(resampled.map_estimate() == kept.map_estimate());
+
+    SECTION("a predict moves the estimate onto the resampled set")
+    {
+        resampled.predict(u);
+        Vector<double, 2> mean = Vector<double, 2>::Zero();
+        for(const auto& particle : resampled.particles())
+            mean += particle / static_cast<double>(timing_np);
+        CHECK((resampled.weighted_mean() - mean).norm() <= 1e-12);
+    }
+}
+
+TEST_CASE("particle filter does not roughen by default", "[particle_filter][roughening]")
+{
+    auto pf = make_timing_filter(static_cast<double>(timing_np) + 1.0, weight_representation::log);
+    pf.predict(Vector<double, 1>::Zero());
+    const auto before = pf.particles();
+    Vector<double, 1> z;
+    z << 0.7;
+
+    REQUIRE(pf.update(z).has_value());
+
+    for(const auto& particle : pf.particles())
+    {
+        bool copied = false;
+        for(const auto& source : before)
+            copied = copied || particle == source;
+        CHECK(copied);
     }
 }

@@ -25,7 +25,7 @@ heading or beside the claim it qualifies, and this page links every one of them,
 - [luenberger: the feedthrough matrix is not used](api/estimation/luenberger.md#the-feedthrough-matrix-is-not-used) -- the correction compares the measurement with `C x`.
 - [ukf: the Merwe defaults are not tuned for dimension, scale or precision](api/estimation/ukf.md#the-merwe-defaults-are-not-tuned-for-dimension-scale-or-precision) -- the default sigma-point parameters are fixed constants, which degrade `float` filters and large state magnitudes.
 - [particle_filter: the default likelihood assumes additive Gaussian measurement noise](api/estimation/particle-filter.md#the-default-likelihood-assumes-additive-gaussian-measurement-noise) -- non-Gaussian or wrapped measurements need a likelihood policy; the process noise is always additive Gaussian.
-- [particle_filter: `map_estimate()` returns the first particle after a resample](api/estimation/particle-filter.md#map_estimate-returns-the-first-particle-after-a-resample) -- with every weight equal, the estimate is chosen by array position.
+- [particle_filter: `map_estimate()` returns the first particle while the weights are uniform](api/estimation/particle-filter.md#map_estimate-returns-the-first-particle-while-the-weights-are-uniform) -- from the `predict` after a resampling until the next `update`, the estimate is chosen by array position.
 - [Extended Kalman filter theory: limitations of the method](background/ekf.md#limitations) -- first-order accuracy, the Jacobian requirement, no general convergence guarantee and the Gaussian assumption.
 
 ## Predictive control and moving-horizon estimation
@@ -35,6 +35,7 @@ heading or beside the claim it qualifies, and this page links every one of them,
 - [mpc: the exact penalty holds only above the multipliers](api/mpc/mpc.md#the-exact-penalty-holds-only-above-the-multipliers) -- the softened bounds return the hard solution only while each linear weight exceeds the hard problem's multipliers, which the controller does not check.
 - [mpc: a horizon the bound admits can still exhaust memory](api/mpc/mpc.md#a-horizon-the-bound-admits-can-still-exhaust-memory) -- the bound makes every count representable, not affordable, and a failed allocation in `create` is not reported through `expected<>`.
 - [mpc: each terminal-set function computes a different set](api/mpc/mpc.md#each-terminal-set-function-computes-a-different-set) -- one routine computes a robust control-invariant set and the other the maximal output-admissible set, both for at most four states.
+- [mpc: the failure contract](api/mpc/mpc.md#failure-contract) -- a `budget_exhausted` input is returned as the solver left it, not projected or clamped, so it can lie outside `[u_min, u_max]` and break the rate bound; read `max_path_constraint_violation` or saturate it before commanding it.
 - [mpc: terminal sets](api/mpc/mpc.md#terminal-sets) -- the inscribed box is not invariant, and the ellipsoid's state faces are not checked to straddle zero.
 - [MPC theory: the terminal constraint set](background/mpc.md#terminal-constraint-set-mathcalx_f) -- what each terminal-set construction guarantees.
 - [nmpc: no offset-free formulation exists](api/mpc/nmpc.md#no-offset-free-formulation-exists) -- as for `mpc`, a constant disturbance leaves a steady-state offset.
@@ -44,8 +45,7 @@ heading or beside the claim it qualifies, and this page links every one of them,
 - [nmpc: the compile-time horizon](api/mpc/nmpc.md#nmpc-compile-time-horizon) -- the compile-time-horizon controller adds no slack variables, so a path or terminal constraint needs `soft_constraints = false`.
 - [mhe: the window shares one linearization point](api/mpc/mhe.md#the-window-shares-one-linearization-point) -- the model is linearized once per solve and every stage shares it; `nmhe` solves the nonlinear problem.
 - [mhe: the linearized model drops the affine offset](api/mpc/mhe.md#the-linearized-model-drops-the-affine-offset) -- a model with a constant offset is estimated with the wrong model.
-- [mhe: the solver cannot be configured](api/mpc/mhe.md#the-solver-cannot-be-configured) -- the solver is default-constructed; a setting needs a wrapper type.
-- [nmhe: `create` does not report a solver setup failure](api/mpc/nmhe.md#create-does-not-report-a-solver-setup-failure) -- a setup failure surfaces only as a failed status on every window solve.
+- [mhe: the solver cannot be configured](api/mpc/mhe.md#the-solver-cannot-be-configured) -- the solver is built by the estimator (`osqp_solver` at `1e-6` tolerances on a window without slacks, any other solver or a softened window at its defaults); a setting needs a wrapper type.
 - [nmhe: the solver cannot be configured](api/mpc/nmhe.md#the-solver-cannot-be-configured) -- as for `mhe`.
 - [nmhe: only the path constraint is softened](api/mpc/nmhe.md#only-the-path-constraint-is-softened) -- the state bounds and the residual bound stay hard.
 - [nmhe: the NLP derivatives are always finite differences](api/mpc/nmhe.md#the-nlp-derivatives-are-always-finite-differences) -- the model Jacobians are used only by the embedded EKF.

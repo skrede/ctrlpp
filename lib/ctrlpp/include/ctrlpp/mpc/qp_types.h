@@ -64,7 +64,8 @@ enum class controller_construction_error : std::uint8_t
     non_finite_terminal_set,
     asymmetric_terminal_set,
     indefinite_terminal_set,
-    negative_terminal_set_level
+    negative_terminal_set_level,
+    empty_terminal_set
 };
 
 // No conversion to Vector<Scalar, NU>: a caller reaches the input through ->input, so the status is never dropped

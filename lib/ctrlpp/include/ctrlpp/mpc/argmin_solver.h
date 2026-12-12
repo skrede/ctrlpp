@@ -50,6 +50,8 @@ public:
 
     ctrlpp::expected<void, argmin_setup_error> setup(const problem_type& problem)
     {
+        if(this->m_settings.max_eval < 0)
+            return ctrlpp::unexpected(argmin_setup_error::invalid_settings);
         if(const auto refusal = detail::argmin_setup_refusal<Constrained, NV, MaxM>(problem))
             return ctrlpp::unexpected(*refusal);
 
@@ -91,6 +93,8 @@ public:
 
     nlp_result<Scalar> step(const nlp_update<Scalar>& update, std::int32_t max_steps)
     {
+        if(max_steps < 0)
+            return nlp_result<Scalar>{};
         this->prepare_solver(update.x0);
         return with_solver(
                 [&](auto& solver)
@@ -143,15 +147,9 @@ private:
                 {
                     using solver_t = std::decay_t<decltype(solver)>;
                     if constexpr(std::is_same_v<solver_t, std::monostate>)
-                    {
-                        nlp_result<Scalar> failed;
-                        failed.status = solve_status::error;
-                        return failed;
-                    }
+                        return nlp_result<Scalar>{};
                     else
-                    {
                         return fn(solver);
-                    }
                 },
                 this->m_solver);
     }

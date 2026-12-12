@@ -1004,3 +1004,65 @@ TEST_CASE("osqp_solver converges from a start beyond its soft state bounds at de
         for(const double w : {0.0, 1e2, 1e3})
             check_converges_from_beyond_soft_bounds(start, w);
 }
+
+namespace
+{
+
+auto repeated_solve_iterations(const ctrlpp::osqp_options& options) -> std::array<std::int32_t, 4>
+{
+    auto created = OsqpMpc::create(make_double_integrator(), example_config(), ctrlpp::osqp_solver{options});
+    REQUIRE(created.has_value());
+    std::array<std::int32_t, 4> iterations{};
+    for(auto& count : iterations)
+    {
+        REQUIRE(created->solve(Eigen::Vector2d{1.0, 0.0}).has_value());
+        count = created->diagnostics().iterations;
+    }
+    return iterations;
+}
+
+}
+
+TEST_CASE("mpc on osqp_solver honors warm_starting = false", "[mpc][osqp][settings][warm-start]")
+{
+    const auto warm = repeated_solve_iterations(ctrlpp::osqp_options{});
+    const auto cold = repeated_solve_iterations(ctrlpp::osqp_options{.warm_starting = false});
+
+    // OSQP keeps its adapted rho across solves, so the cold solves need not repeat the first one's count exactly.
+    CHECK(cold[0] == warm[0]);
+    for(std::size_t k = 1; k < warm.size(); ++k)
+    {
+        CHECK(warm[k] < warm[0]);
+        CHECK(cold[k] > warm[k]);
+    }
+}
+
+TEST_CASE("osqp_options::check_termination sets the interval of OSQP's stopping test", "[mpc][osqp][settings]")
+{
+    const auto every_25 = repeated_solve_iterations(ctrlpp::osqp_options{});
+    const auto every_1 = repeated_solve_iterations(ctrlpp::osqp_options{.check_termination = 1});
+
+    for(const std::int32_t count : every_25)
+        CHECK(count % 25 == 0);
+    CHECK(every_1[1] < every_25[1]);
+}
+
+TEST_CASE("mpc on osqp_solver flags a budget-exhausted input outside the input box", "[mpc][osqp][diagnostics][budget]")
+{
+    auto cfg = example_config();
+    cfg.Q = Eigen::Matrix2d::Identity();
+    cfg.R(0, 0) = 0.1;
+    cfg.x_min = Eigen::Vector2d::Constant(-6.0);
+    cfg.x_max = Eigen::Vector2d::Constant(6.0);
+    cfg.hard_state_constraints = true;
+    auto controller = OsqpMpc::create(make_double_integrator(), cfg, ctrlpp::osqp_solver{ctrlpp::osqp_options{.max_iter = 25}});
+    REQUIRE(controller.has_value());
+
+    auto u = controller->solve(Eigen::Vector2d{5.0, 2.0});
+
+    REQUIRE(u.has_value());
+    REQUIRE(u->status == ctrlpp::solve_result_status::budget_exhausted);
+    const double overshoot = std::abs(u->input(0)) - 1.0;
+    CHECK(overshoot > 0.0);
+    CHECK(controller->diagnostics().max_path_constraint_violation >= overshoot);
+}

@@ -34,12 +34,6 @@ protected:
 
     void solve_nmhe()
     {
-        if(this->m_setup_failed)
-        {
-            fallback_to_ekf();
-            return;
-        }
-
         if(!update_arrival_cost())
         {
             fallback_to_ekf();

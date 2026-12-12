@@ -59,7 +59,6 @@ public:
                 dynamics, measurement, ekf_config<Scalar, NX, NU, NY>{.Q = config.Q, .R = config.R, .x0 = config.x0, .P0 = config.P0, .numerical_eps = config.numerical_eps});
         if(!filter)
             return ctrlpp::unexpected(moving_horizon_construction_error{filter.error()});
-
         auto q_inv = detail::finite_full_piv_inverse(config.Q, moving_horizon_configuration_error::non_invertible_process_noise);
         if(!q_inv)
             return ctrlpp::unexpected(moving_horizon_construction_error{q_inv.error()});
@@ -76,7 +75,10 @@ public:
         if(!path)
             return ctrlpp::unexpected(moving_horizon_construction_error{path.error()});
 
-        return nmhe{validated_tag{}, std::move(dynamics), std::move(measurement), std::move(*filter), config, std::move(*q_inv), std::move(*r_inv), std::move(*p0_inv)};
+        nmhe estimator{validated_tag{}, std::move(dynamics), std::move(measurement), std::move(*filter), config, std::move(*q_inv), std::move(*r_inv), std::move(*p0_inv)};
+        if(estimator.m_setup_failed)
+            return ctrlpp::unexpected(moving_horizon_construction_error{moving_horizon_configuration_error::solver_setup_failed});
+        return estimator;
     }
 
     void predict(const input_vector_t& u)

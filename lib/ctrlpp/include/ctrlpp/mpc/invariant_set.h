@@ -4,7 +4,7 @@
 // @cite mayne2000 -- Mayne et al., "Constrained model predictive control: Stability and optimality", 2000
 // @cite rawlings2017 -- Rawlings et al., "Model Predictive Control: Theory, Computation, and Design", 2017
 // @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Def. 10.7, p. 190; Defs. 10.20-10.21, p. 205 (invariant sets)
-// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 10.4, Alg. 10.4, p. 205; Sec. 10.3, Def. 10.14, p. 196 (pre-image)
+// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 10.4, Alg. 10.4, p. 206; Sec. 10.3, Def. 10.14, p. 196 (pre-image)
 
 #include "ctrlpp/mpc/terminal_set.h"
 #include "ctrlpp/mpc/terminal_cost.h"
@@ -31,15 +31,37 @@
 namespace ctrlpp
 {
 
+namespace detail
+{
+
+template <typename Scalar, std::size_t NX, typename Ldlt>
+Scalar state_face_level(const Ldlt& ldlt, const Vector<Scalar, NX>& x_min, const Vector<Scalar, NX>& x_max, Scalar alpha)
+{
+    for(Eigen::Index j = 0; j < static_cast<Eigen::Index>(NX); ++j)
+    {
+        Vector<Scalar, NX> ej = Vector<Scalar, NX>::Unit(j);
+        Scalar denom = ej.dot(ldlt.solve(ej).eval());
+        if(denom > Scalar{0})
+            alpha = std::min(alpha, std::min(x_max(j) * x_max(j), x_min(j) * x_min(j)) / denom);
+    }
+    return alpha;
+}
+
+}
+
 // @cite mayne2000 -- Ellipsoidal invariant set from DARE solution, input, and state constraints
 // The ellipsoid's support along d is sqrt(alpha d^T P^{-1} d), so a face [lower, upper] along d caps alpha at
 // min(upper^2, lower^2) / (d^T P^{-1} d), with d = k_i for an input row and d = e_j for a state axis. The input caps
 // hold only when u = 0 lies strictly inside [u_min, u_max]; an infinite state bound leaves alpha unchanged. alpha == 0
-// is the exact empty-set boundary, and alpha == +inf means no face bounded the ellipsoid.
+// is the exact empty-set boundary, and alpha == +inf means no face bounded the ellipsoid. A NaN bound is refused, since
+// std::min would otherwise drop its face.
 template <typename Scalar, std::size_t NX, std::size_t NU>
 ctrlpp::expected<ellipsoidal_set<Scalar, NX>, terminal_set_error> compute_ellipsoidal_set(const Matrix<Scalar, NX, NX>& P, const Matrix<Scalar, NU, NX>& K,
         const Vector<Scalar, NU>& u_min, const Vector<Scalar, NU>& u_max, const Vector<Scalar, NX>& x_min, const Vector<Scalar, NX>& x_max)
 {
+    bool const nan_bound = u_min.array().isNaN().any() || u_max.array().isNaN().any() || x_min.array().isNaN().any() || x_max.array().isNaN().any();
+    if(!P.allFinite() || !K.allFinite() || nan_bound)
+        return ctrlpp::unexpected(terminal_set_error::non_finite_input);
     auto ldlt = P.ldlt();
     Scalar alpha = std::numeric_limits<Scalar>::infinity();
     for(Eigen::Index i = 0; i < static_cast<Eigen::Index>(NU); ++i)
@@ -52,15 +74,7 @@ ctrlpp::expected<ellipsoidal_set<Scalar, NX>, terminal_set_error> compute_ellips
             continue;
         alpha = std::min(alpha, std::min(u_max(i) * u_max(i), u_min(i) * u_min(i)) / denom);
     }
-    for(Eigen::Index j = 0; j < static_cast<Eigen::Index>(NX); ++j)
-    {
-        Vector<Scalar, NX> ej = Vector<Scalar, NX>::Unit(j);
-        auto Pinv_ej = ldlt.solve(ej).eval();
-        Scalar denom = ej.dot(Pinv_ej);
-        if(denom <= Scalar{0})
-            continue;
-        alpha = std::min(alpha, std::min(x_max(j) * x_max(j), x_min(j) * x_min(j)) / denom);
-    }
+    alpha = detail::state_face_level<Scalar, NX>(ldlt, x_min, x_max, alpha);
     if(!std::isfinite(alpha) || alpha <= Scalar{0})
         return ctrlpp::unexpected(terminal_set_error::empty_terminal_set);
     return ellipsoidal_set<Scalar, NX>{.P = P, .alpha = alpha};

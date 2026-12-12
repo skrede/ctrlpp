@@ -93,7 +93,10 @@ int main()
 
         // Reach the applied input explicitly through ->input; u_opt->status
         // carries the soft solve_result_status (converged / solved_inaccurate /
-        // budget_exhausted).
+        // budget_exhausted). A budget_exhausted input is not projected onto the
+        // constraints and can lie outside [u_min, u_max]; check
+        // controller.diagnostics().max_path_constraint_violation or saturate it
+        // before applying it to real hardware.
         Eigen::Matrix<double, 1, 1> u = u_opt->input;
 
         std::cout << std::fixed << std::setprecision(4)

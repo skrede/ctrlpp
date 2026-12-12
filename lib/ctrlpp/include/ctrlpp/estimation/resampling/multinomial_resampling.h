@@ -21,8 +21,10 @@ struct multinomial_resampling
         for(std::size_t i = 1; i < NP; ++i)
             cumsum[i] = cumsum[i - 1] + weights[i];
 
+        // The samples are scaled by the computed total, which rounding leaves short of one in float, so none overruns the
+        // last nonzero weight; the zero-weight test only matters for a sample of exactly zero.
         std::array<Scalar, NP> samples;
-        std::uniform_real_distribution<Scalar> dist(Scalar{0}, Scalar{1});
+        std::uniform_real_distribution<Scalar> dist(Scalar{0}, cumsum[NP - 1]);
         for(std::size_t i = 0; i < NP; ++i)
             samples[i] = dist(rng);
         std::sort(samples.begin(), samples.end());
@@ -30,7 +32,7 @@ struct multinomial_resampling
         std::size_t j = 0;
         for(std::size_t i = 0; i < NP; ++i)
         {
-            while(j < NP - 1 && cumsum[j] < samples[i])
+            while(j < NP - 1 && (cumsum[j] < samples[i] || weights[j] == Scalar{0}))
                 ++j;
             indices[i] = j;
         }

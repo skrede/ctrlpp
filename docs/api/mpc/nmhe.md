@@ -84,16 +84,18 @@ static ctrlpp::expected<nmhe, moving_horizon_construction_error> create(
 ```
 
 Validates the configuration, then constructs the embedded EKF, the windows and the warm start, builds the window
-NLP and runs the backend's `setup` on it, once. A `setup` failure is not reported by `create`; see
-[Limitations](#limitations).
+NLP and runs the backend's `setup` on it, once.
 
 The checks run in the same order as `mhe`'s and return the same errors, listed under [mhe](mhe.md#creation), followed
-by two that only `nmhe` makes, when `NC > 0` and `path_constraint_cb` is set:
+by two that only `nmhe` makes, when `NC > 0` and `path_constraint_cb` is set, and last the backend's `setup`:
 
 | Enumerator | Condition |
 |------------|-----------|
 | `invalid_path_penalty` | `path_penalty` has a non-finite or non-positive element (checked even when `soft_constraints` is false) |
 | `non_finite_path_constraint` | `path_constraint_cb(x0)` returns a non-finite element |
+| `solver_setup_failed` | the backend's `setup` refused the window NLP, for example an unconstrained `argmin_solver` given the residual rows of a `residual_bound` |
+
+The backend's own setup error is not carried: `moving_horizon_construction_error` does not depend on the solver type.
 
 The window length `N` is a template parameter on both the class and `nmhe_config`, so `N == 0` fails at compile
 time. Callers must branch on the returned `expected` before moving out the estimator.
@@ -329,13 +331,6 @@ int main()
 ```
 
 ## Limitations
-
-### create does not report a solver setup failure
-
-The backend's `setup` runs once, inside the estimator's constructor, and its result is only recorded. `create` then
-succeeds, and every window solve falls back to the EKF with `solve_status::error`, indistinguishable from a solve
-that failed. Measured with a backend whose `setup` always returns an error: `create` succeeded, and every update from
-the `N + 1`-th on reported `used_ekf_fallback` with `solve_status::error`.
 
 ### The solver cannot be configured
 

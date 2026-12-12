@@ -5,8 +5,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
-#include <cstddef>
+#include <cmath>
 #include <random>
+#include <cstddef>
+#include <algorithm>
 
 using namespace ctrlpp;
 
@@ -161,4 +163,88 @@ TEST_CASE("multinomial resampling uniform weights roughly uniform distribution")
             ++unique;
     }
     CHECK(unique > NP / 2);
+}
+
+// ---------------------------------------------------------------------------
+// Both schemes: zero-weight tail and unbiasedness
+// ---------------------------------------------------------------------------
+
+namespace
+{
+
+// Weights whose computed sum falls short of one, as rounding leaves a float sum: a threshold above the sum must not
+// fall through to the zero-weight last particle.
+template <typename Resampler>
+std::size_t zero_tail_draws()
+{
+    constexpr std::size_t NP = 4;
+    const std::array<double, NP> weights{0.25, 0.25, 0.25, 0.0};
+    std::array<std::size_t, NP> indices{};
+    std::mt19937_64 rng(5);
+    std::size_t draws = 0;
+    for(int trial = 0; trial < 1000; ++trial)
+    {
+        Resampler{}.resample(weights, indices, rng);
+        for(const std::size_t index : indices)
+            draws += index == NP - 1 ? 1 : 0;
+    }
+    return draws;
+}
+
+template <typename Scalar, std::size_t NP>
+std::array<Scalar, NP> uneven_weights()
+{
+    std::array<Scalar, NP> weights{};
+    Scalar sum{0};
+    for(std::size_t i = 0; i < NP; ++i)
+    {
+        weights[i] = Scalar{1} / static_cast<Scalar>(1 + (i * 7919) % 97);
+        sum += weights[i];
+    }
+    for(auto& weight : weights)
+        weight /= sum;
+    return weights;
+}
+
+// E[count_i] = NP w_i is the property both schemes exist for (Arulampalam et al. 2002, Sec. V-A); the count over the
+// trials is compared with its expectation in units of its Poisson standard deviation.
+template <typename Resampler, typename Scalar>
+double worst_count_deviation()
+{
+    constexpr std::size_t NP = 200;
+    constexpr int trials = 20000;
+    const auto weights = uneven_weights<Scalar, NP>();
+    std::array<double, NP> counts{};
+    std::array<std::size_t, NP> indices{};
+    std::mt19937_64 rng(7);
+    for(int trial = 0; trial < trials; ++trial)
+    {
+        Resampler{}.resample(weights, indices, rng);
+        for(const std::size_t index : indices)
+            counts[index] += 1.0;
+    }
+    double worst = 0.0;
+    for(std::size_t i = 0; i < NP; ++i)
+    {
+        const double expected = static_cast<double>(NP) * static_cast<double>(weights[i]) * trials;
+        worst = std::max(worst, std::abs(counts[i] - expected) / std::sqrt(expected));
+    }
+    return worst;
+}
+
+}
+
+TEST_CASE("neither scheme draws a zero-weight last particle when the weights sum short of one")
+{
+    CHECK(zero_tail_draws<systematic_resampling>() == 0);
+    CHECK(zero_tail_draws<multinomial_resampling>() == 0);
+}
+
+TEST_CASE("both schemes draw each particle NP w_i times in expectation under uneven weights")
+{
+    // Over 200 counts, a bound of 5 standard deviations is exceeded by an unbiased scheme with probability below 1e-4.
+    CHECK(worst_count_deviation<systematic_resampling, double>() < 5.0);
+    CHECK(worst_count_deviation<multinomial_resampling, double>() < 5.0);
+    CHECK(worst_count_deviation<systematic_resampling, float>() < 5.0);
+    CHECK(worst_count_deviation<multinomial_resampling, float>() < 5.0);
 }

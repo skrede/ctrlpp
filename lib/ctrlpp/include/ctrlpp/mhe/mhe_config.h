@@ -31,6 +31,7 @@ enum class moving_horizon_configuration_error : std::uint8_t
     non_positive_numerical_eps,
     invalid_path_penalty,
     non_finite_path_constraint,
+    solver_setup_failed,
 };
 
 using moving_horizon_construction_error = std::variant<filter_error, moving_horizon_configuration_error>;

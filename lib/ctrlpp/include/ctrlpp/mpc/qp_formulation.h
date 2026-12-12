@@ -3,7 +3,7 @@
 
 // @cite rawlings2017 -- Rawlings, Mayne & Diehl, "Model Predictive Control: Theory, Computation, and Design", 2nd ed., 2017, Sec. 8.8.2
 // @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 11.3.1, pp. 218-219 (sparse QP form)
-// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 12.6, Eqs. (12.46)-(12.47), p. 265 (exact slack penalty)
+// @cite borrelli2017 -- Borrelli, Bemporad & Morari, "Predictive Control for Linear and Hybrid Systems", 2017, Sec. 12.6, Eqs. (12.46)-(12.47), p. 266 (exact slack penalty)
 
 #include "ctrlpp/mpc/qp_types.h"
 #include "ctrlpp/mpc/terminal_set.h"

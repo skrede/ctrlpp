@@ -16,7 +16,6 @@ struct mhe_qp_dims
     Eigen::Index n_states;
     Eigen::Index n_slack;
     Eigen::Index n_dec;
-    Eigen::Index n_dyn;
     Eigen::Index n_box;
     Eigen::Index n_residual;
     Eigen::Index n_con;
@@ -34,12 +33,11 @@ constexpr mhe_qp_dims compute_mhe_dims(std::size_t N, bool has_box_bounds, bool 
     Eigen::Index n_slack = need_slack ? 2 * n_state_vars : 0;
     Eigen::Index n_dec = n_state_vars + n_slack;
 
-    Eigen::Index n_dyn = 0;
     Eigen::Index n_box = has_box_bounds ? (need_slack ? 4 * n_state_vars : n_state_vars) : 0;
     Eigen::Index n_residual = has_residual_bounds ? (Ni + 1) * ny : 0;
-    Eigen::Index n_con = n_dyn + n_box + n_residual;
+    Eigen::Index n_con = n_box + n_residual;
 
-    return {n_state_vars, n_slack, n_dec, n_dyn, n_box, n_residual, n_con};
+    return {n_state_vars, n_slack, n_dec, n_box, n_residual, n_con};
 }
 
 }

@@ -644,13 +644,10 @@ void require_terminal_solve(const ctrlpp::terminal_set<double, NX>& set, Solver 
 
 TEST_CASE("mpc refuses at construction a problem its QP backend refuses at setup", "[mpc][qp][setup]")
 {
-    const auto empty_row = reproducer_box(0, -infinity);
     require_refusal(create_on(std::nullopt, ctrlpp::argmin_qp_solver{eps_terminal, eps_terminal, 0}), ctrlpp::argmin_qp_setup_error::invalid_options);
-    require_refusal(create_on(empty_row, ctrlpp::argmin_qp_solver{}), ctrlpp::argmin_qp_setup_error::pose_failed);
     #if defined(CTRLPP_HAS_OSQP)
     require_refusal(
             create_on(std::nullopt, ctrlpp::osqp_solver{ctrlpp::osqp_options{.eps_abs = eps_terminal, .eps_rel = eps_terminal, .max_iter = 0}}), ctrlpp::osqp_setup_error::setup_failed);
-    require_refusal(create_on(empty_row, ctrlpp::osqp_solver{}), ctrlpp::osqp_setup_error::setup_failed);
     #endif
 
     auto controller = ctrlpp::test::constructed(terminal_mpc<ctrlpp::argmin_qp_solver>::create(make_double_integrator(), terminal_config(finite_box())));
@@ -661,10 +658,13 @@ TEST_CASE("mpc refuses the non-finite terminal set that used to fail every solve
 {
     const auto nan_level = ellipsoid(Eigen::Vector2d::Ones(), not_a_number);
     const auto non_finite = ctrlpp::controller_construction_error::non_finite_terminal_set;
+    const auto empty_row = reproducer_box(0, -infinity);
+    require_refusal(create_on(empty_row, ctrlpp::argmin_qp_solver{}), ctrlpp::controller_construction_error::empty_terminal_set);
     require_refusal(create_on(nan_level_box(), ctrlpp::argmin_qp_solver{}), non_finite);
     require_refusal(create_on(nan_level, ctrlpp::argmin_qp_solver{}), non_finite);
     require_terminal_solve(finite_box(), ctrlpp::argmin_qp_solver{eps_terminal, eps_terminal});
     #if defined(CTRLPP_HAS_OSQP)
+    require_refusal(create_on(empty_row, ctrlpp::osqp_solver{}), ctrlpp::controller_construction_error::empty_terminal_set);
     require_refusal(create_on(nan_level_box(), ctrlpp::osqp_solver{}), non_finite);
     require_refusal(create_on(nan_level, ctrlpp::osqp_solver{}), non_finite);
     require_terminal_solve(finite_box(), ctrlpp::osqp_solver{ctrlpp::osqp_options{.eps_abs = eps_terminal, .eps_rel = eps_terminal}});

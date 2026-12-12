@@ -15,7 +15,6 @@
 #include <Eigen/Dense>
 
 #include <span>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -97,10 +96,8 @@ protected:
     {
         bool has_box = this->m_x_min.has_value() || this->m_x_max.has_value();
         bool has_residual = this->m_residual_bound.has_value();
-        std::array<Matrix<Scalar, NX, NX>, 1> A_arr{A_lin};
-        std::array<Matrix<Scalar, NY, NX>, 1> H_arr{H_lin};
 
-        return detail::build_mhe_qp_structure<Scalar, NX, NU, NY>(N, this->m_arrival_cost_weight, arrival_inverse, this->m_Q_inv, this->m_R_inv, A_arr, H_arr, has_box,
+        return detail::build_mhe_qp_structure<Scalar, NX, NU, NY>(N, this->m_arrival_cost_weight, arrival_inverse, this->m_Q_inv, this->m_R_inv, A_lin, H_lin, has_box,
                 this->m_soft_constraints && has_box, this->m_soft_penalty, has_residual);
     }
 
@@ -111,8 +108,8 @@ protected:
         std::span<const output_vector_t> z_span{this->m_z_window.data(), N + 1};
 
         return detail::build_mhe_qp_update<Scalar, NX, NU, NY>(N, this->m_arrival_cost_weight, arrival_inverse, this->m_Q_inv, this->m_R_inv, A_lin, B_lin, H_lin,
-                this->m_prior_state_window[0], u_span, z_span, has_box, this->m_soft_constraints && has_box, this->m_soft_penalty, this->m_x_min, this->m_x_max, this->m_residual_bound,
-                this->m_warm_z, this->m_warm_y);
+                this->m_prior_state_window[0], u_span, z_span, has_box, this->m_soft_constraints && has_box, this->m_x_min, this->m_x_max, this->m_residual_bound, this->m_warm_z,
+                this->m_warm_y);
     }
 
     void extract_mhe_solution(const qp_result<Scalar>& result, const output_vector_t& z)

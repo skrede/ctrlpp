@@ -54,7 +54,8 @@
 
 using Catch::Matchers::WithinAbs;
 
-namespace {
+namespace
+{
 
 // Sampling errors of slack allowed between a particle-filter estimate and the
 // exact posterior. Three is the conventional bound on a Monte-Carlo estimate
@@ -127,8 +128,7 @@ struct pf_linear_dynamics
 {
     double dt = 0.1;
 
-    auto operator()(const ctrlpp::Vector<double, 2>& x,
-                    const ctrlpp::Vector<double, 1>& u) const -> ctrlpp::Vector<double, 2>
+    auto operator()(const ctrlpp::Vector<double, 2>& x, const ctrlpp::Vector<double, 1>& u) const -> ctrlpp::Vector<double, 2>
     {
         ctrlpp::Vector<double, 2> xn;
         xn(0) = x(0) + dt * x(1) + 0.5 * dt * dt * u(0);
@@ -156,9 +156,7 @@ auto make_pf(std::size_t seed = 42)
     ctrlpp::Matrix<double, 2, 2> P0 = ctrlpp::Matrix<double, 2, 2>::Identity();
 
     return ctrlpp::test::constructed(ctrlpp::make_particle_filter<100>(
-        pf_linear_dynamics{}, pf_position_measurement{},
-        ctrlpp::pf_config<double, 2, 1, 1>{.Q = Q, .R = R, .x0 = x0, .P0 = P0},
-        std::mt19937_64{seed}));
+            pf_linear_dynamics{}, pf_position_measurement{}, ctrlpp::pf_config<double, 2, 1, 1>{.Q = Q, .R = R, .x0 = x0, .P0 = P0}, std::mt19937_64{seed}));
 }
 
 // Scalar random-walk bearing model: the state is an unwrapped angle advanced by
@@ -167,8 +165,7 @@ auto make_pf(std::size_t seed = 42)
 // the likelihood policy.
 struct bearing_dynamics
 {
-    auto operator()(const ctrlpp::Vector<double, 1>& x,
-                    const ctrlpp::Vector<double, 1>& u) const -> ctrlpp::Vector<double, 1>
+    auto operator()(const ctrlpp::Vector<double, 1>& x, const ctrlpp::Vector<double, 1>& u) const -> ctrlpp::Vector<double, 1>
     {
         ctrlpp::Vector<double, 1> xn;
         xn(0) = x(0) + u(0);
@@ -178,10 +175,7 @@ struct bearing_dynamics
 
 struct bearing_measurement
 {
-    auto operator()(const ctrlpp::Vector<double, 1>& x) const -> ctrlpp::Vector<double, 1>
-    {
-        return x;
-    }
+    auto operator()(const ctrlpp::Vector<double, 1>& x) const -> ctrlpp::Vector<double, 1> { return x; }
 };
 
 // Bearing likelihood policy: wraps the scalar innovation into [-pi, pi] via
@@ -190,8 +184,7 @@ struct bearing_measurement
 // difference. Matches the pf_likelihood_model signature.
 struct bearing_wrap_likelihood
 {
-    double operator()(const ctrlpp::Vector<double, 1>& z, const ctrlpp::Vector<double, 1>& z_pred,
-                      const ctrlpp::Matrix<double, 1, 1>& R_inv, double log_det_2piR) const
+    double operator()(const ctrlpp::Vector<double, 1>& z, const ctrlpp::Vector<double, 1>& z_pred, const ctrlpp::Matrix<double, 1, 1>& R_inv, double log_det_2piR) const
     {
         double d = std::remainder(z(0) - z_pred(0), 2.0 * std::numbers::pi_v<double>);
         double mahal = d * R_inv(0, 0) * d;
@@ -201,18 +194,14 @@ struct bearing_wrap_likelihood
 
 struct nan_dynamics
 {
-    auto operator()(const ctrlpp::Vector<double, 2>&, const ctrlpp::Vector<double, 1>&) const -> ctrlpp::Vector<double, 2>
-    {
-        return ctrlpp::test::nan_vector<double, 2>();
-    }
+    auto operator()(const ctrlpp::Vector<double, 2>&, const ctrlpp::Vector<double, 1>&) const -> ctrlpp::Vector<double, 2> { return ctrlpp::test::nan_vector<double, 2>(); }
 };
 
 // A Gaussian policy that scores a negative measurement NaN and one above 100
 // +inf, so a finite measurement can poison the likelihood on demand.
 struct poisoned_likelihood
 {
-    double operator()(const ctrlpp::Vector<double, 1>& z, const ctrlpp::Vector<double, 1>& z_pred,
-                      const ctrlpp::Matrix<double, 1, 1>& R_inv, double log_det_2piR) const
+    double operator()(const ctrlpp::Vector<double, 1>& z, const ctrlpp::Vector<double, 1>& z_pred, const ctrlpp::Matrix<double, 1, 1>& R_inv, double log_det_2piR) const
     {
         if(z(0) < 0.0)
             return std::numeric_limits<double>::quiet_NaN();
@@ -236,8 +225,7 @@ auto same_particles(const Particles& a, const Particles& b) -> bool
 template <typename Filter>
 auto same_filter(const Filter& a, const Filter& b) -> bool
 {
-    return same_particles(a.particles(), b.particles()) && (a.state().array() == b.state().array()).all()
-           && (a.covariance().array() == b.covariance().array()).all();
+    return same_particles(a.particles(), b.particles()) && (a.state().array() == b.state().array()).all() && (a.covariance().array() == b.covariance().array()).all();
 }
 
 /// @brief Assert that the reported state and covariance are the plain mean and
@@ -278,10 +266,8 @@ void check_poisoned_likelihood_refusal(ctrlpp::weight_representation weights, do
 {
     ctrlpp::pf_config<double, 2, 1, 1> cfg{.Q = ctrlpp::Matrix<double, 2, 2>::Identity() * 0.01};
     cfg.weights = weights;
-    const auto make = [&] {
-        return ctrlpp::test::constructed(ctrlpp::make_particle_filter<100>(
-            pf_linear_dynamics{}, pf_position_measurement{}, cfg, std::mt19937_64{42}, poisoned_likelihood{}));
-    };
+    const auto make = [&]
+    { return ctrlpp::test::constructed(ctrlpp::make_particle_filter<100>(pf_linear_dynamics{}, pf_position_measurement{}, cfg, std::mt19937_64{42}, poisoned_likelihood{})); };
     auto a = make();
     auto b = make();
     const ctrlpp::Vector<double, 1> u = ctrlpp::Vector<double, 1>::Zero();
@@ -309,8 +295,7 @@ void check_poisoned_likelihood_refusal(ctrlpp::weight_representation weights, do
 
 }
 
-TEST_CASE("PF refuses a non-finite measurement and leaves the filter bitwise unchanged",
-          "[particle_filter][hardening][negative]")
+TEST_CASE("PF refuses a non-finite measurement and leaves the filter bitwise unchanged", "[particle_filter][hardening][negative]")
 {
     // Twin filters from the same seed: A sees one extra NaN measurement that B
     // never sees. If the refused step touched a weight, a particle or the
@@ -342,11 +327,9 @@ TEST_CASE("PF refuses a non-finite measurement and leaves the filter bitwise unc
     CHECK(b.health() == ctrlpp::pf_health::ok);
 }
 
-TEST_CASE("PF reports particles a dynamics model made non-finite ahead of the measurement",
-          "[particle_filter][hardening][negative]")
+TEST_CASE("PF reports particles a dynamics model made non-finite ahead of the measurement", "[particle_filter][hardening][negative]")
 {
-    auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<16>(
-        nan_dynamics{}, pf_position_measurement{}, ctrlpp::pf_config<double, 2, 1, 1>{}));
+    auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<16>(nan_dynamics{}, pf_position_measurement{}, ctrlpp::pf_config<double, 2, 1, 1>{}));
     pf.predict(ctrlpp::Vector<double, 1>::Zero());
 
     const auto finite = pf.update(ctrlpp::Vector<double, 1>::Zero());
@@ -360,8 +343,7 @@ TEST_CASE("PF reports particles a dynamics model made non-finite ahead of the me
     CHECK(pf.health() == ctrlpp::pf_health::non_finite_estimate);
 }
 
-TEST_CASE("PF refuses a finite measurement whose likelihood is not finite and leaves the filter bitwise unchanged",
-          "[particle_filter][hardening][negative]")
+TEST_CASE("PF refuses a finite measurement whose likelihood is not finite and leaves the filter bitwise unchanged", "[particle_filter][hardening][negative]")
 {
     for(const auto weights : {ctrlpp::weight_representation::log, ctrlpp::weight_representation::linear})
     {
@@ -373,8 +355,7 @@ TEST_CASE("PF refuses a finite measurement whose likelihood is not finite and le
     }
 }
 
-TEST_CASE("PF posterior mean and variance track the exact Gaussian posterior",
-          "[particle_filter][hardening][precision]")
+TEST_CASE("PF posterior mean and variance track the exact Gaussian posterior", "[particle_filter][hardening][precision]")
 {
     // The model is linear and the noises are Gaussian, so the exact posterior is
     // the Kalman filter's and the particle estimate is a Monte-Carlo
@@ -391,13 +372,10 @@ TEST_CASE("PF posterior mean and variance track the exact Gaussian posterior",
 
     constexpr std::size_t NP = 500;
     auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<NP>(
-        pf_linear_dynamics{}, pf_position_measurement{},
-        ctrlpp::pf_config<double, 2, 1, 1>{.Q = Q, .R = R, .x0 = x0, .P0 = P0},
-        std::mt19937_64{42}));
+            pf_linear_dynamics{}, pf_position_measurement{}, ctrlpp::pf_config<double, 2, 1, 1>{.Q = Q, .R = R, .x0 = x0, .P0 = P0}, std::mt19937_64{42}));
 
     const auto sys = equivalent_system();
-    auto exact = ctrlpp::test::constructed(ctrlpp::kalman_filter<double, 2, 1, 1>::create(
-        sys, {.Q = Q, .R = R, .x0 = x0, .P0 = P0}));
+    auto exact = ctrlpp::test::constructed(ctrlpp::kalman_filter<double, 2, 1, 1>::create(sys, {.Q = Q, .R = R, .x0 = x0, .P0 = P0}));
 
     double true_pos = 0.0;
     double true_vel = 1.0;
@@ -422,17 +400,14 @@ TEST_CASE("PF posterior mean and variance track the exact Gaussian posterior",
     // run-to-run variation.
     const auto stats = cloud_statistics(pf, 0);
     CAPTURE(pf.state()[0], exact.state()[0], stats.standard_error);
-    REQUIRE(std::abs(pf.state()[0] - exact.state()[0])
-            <= pf_standard_errors * stats.standard_error);
+    REQUIRE(std::abs(pf.state()[0] - exact.state()[0]) <= pf_standard_errors * stats.standard_error);
 
     // The variance the case is named for, against the same exact posterior. This
     // reads the WEIGHTED second moment; the unweighted dispersion of the cloud
     // is 2.8 times the exact posterior variance here and would fail by a wide
     // margin, which is precisely why it is not a substitute for it.
     const double exact_variance = exact.covariance()(0, 0);
-    const double variance_slack =
-        pf_standard_errors
-        * second_moment_relative_sampling_error(static_cast<double>(NP)) * exact_variance;
+    const double variance_slack = pf_standard_errors * second_moment_relative_sampling_error(static_cast<double>(NP)) * exact_variance;
     CAPTURE(pf.covariance()(0, 0), exact_variance, variance_slack);
     REQUIRE(std::abs(pf.covariance()(0, 0) - exact_variance) <= variance_slack);
 
@@ -441,8 +416,7 @@ TEST_CASE("PF posterior mean and variance track the exact Gaussian posterior",
     REQUIRE(pf.covariance()(0, 1) == pf.covariance()(1, 0));
 }
 
-TEST_CASE("PF converges to the exact posterior for a linear Gaussian system",
-          "[particle_filter][hardening][convergence]")
+TEST_CASE("PF converges to the exact posterior for a linear Gaussian system", "[particle_filter][hardening][convergence]")
 {
     auto pf = make_pf(123);
 
@@ -453,8 +427,7 @@ TEST_CASE("PF converges to the exact posterior for a linear Gaussian system",
     ctrlpp::Matrix<double, 2, 2> P0 = ctrlpp::Matrix<double, 2, 2>::Identity();
 
     const auto sys = equivalent_system();
-    auto exact = ctrlpp::test::constructed(ctrlpp::kalman_filter<double, 2, 1, 1>::create(
-        sys, {.Q = Q, .R = R, .x0 = x0, .P0 = P0}));
+    auto exact = ctrlpp::test::constructed(ctrlpp::kalman_filter<double, 2, 1, 1>::create(sys, {.Q = Q, .R = R, .x0 = x0, .P0 = P0}));
 
     double true_pos = 0.0;
     double true_vel = 1.0;
@@ -476,13 +449,13 @@ TEST_CASE("PF converges to the exact posterior for a linear Gaussian system",
 
     const auto stats = cloud_statistics(pf, 0);
     CAPTURE(pf.state()[0], exact.state()[0], stats.standard_error);
-    REQUIRE(std::abs(pf.state()[0] - exact.state()[0])
-            <= pf_standard_errors * stats.standard_error);
+    REQUIRE(std::abs(pf.state()[0] - exact.state()[0]) <= pf_standard_errors * stats.standard_error);
 }
 
-TEST_CASE("PF with 10 particles still conditions on its measurements",
-          "[particle_filter][hardening][robustness]")
+TEST_CASE("PF with 10 particles still conditions on its measurements", "[particle_filter][hardening][robustness]")
 {
+    // Roughening is requested: without it ten particles collapse onto a few velocities that the process noise alone
+    // cannot spread again, and the position estimate drifted to 2.09 against the exact 1.01.
     constexpr std::size_t NP = 10;
     constexpr int steps = 50;
     ctrlpp::Matrix<double, 2, 2> Q = ctrlpp::Matrix<double, 2, 2>::Identity() * 0.01;
@@ -492,13 +465,10 @@ TEST_CASE("PF with 10 particles still conditions on its measurements",
     ctrlpp::Matrix<double, 2, 2> P0 = ctrlpp::Matrix<double, 2, 2>::Identity();
 
     auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<NP>(
-        pf_linear_dynamics{}, pf_position_measurement{},
-        ctrlpp::pf_config<double, 2, 1, 1>{.Q = Q, .R = R, .x0 = x0, .P0 = P0},
-        std::mt19937_64{42}));
+            pf_linear_dynamics{}, pf_position_measurement{}, ctrlpp::pf_config<double, 2, 1, 1>{.Q = Q, .R = R, .x0 = x0, .P0 = P0, .roughening_scale = 0.2}, std::mt19937_64{42}));
 
     const auto sys = equivalent_system();
-    auto exact = ctrlpp::test::constructed(ctrlpp::kalman_filter<double, 2, 1, 1>::create(
-        sys, {.Q = Q, .R = R, .x0 = x0, .P0 = P0}));
+    auto exact = ctrlpp::test::constructed(ctrlpp::kalman_filter<double, 2, 1, 1>::create(sys, {.Q = Q, .R = R, .x0 = x0, .P0 = P0}));
 
     ctrlpp::Vector<double, 1> u = ctrlpp::Vector<double, 1>::Zero();
     Eigen::Matrix<double, 1, 1> u_exact = Eigen::Matrix<double, 1, 1>::Zero();
@@ -521,8 +491,7 @@ TEST_CASE("PF with 10 particles still conditions on its measurements",
     // checked by running before it could be asserted rather than predicted.
     const auto stats = cloud_statistics(pf, 0);
     CAPTURE(pf.state()[0], exact.state()[0], stats.standard_error);
-    REQUIRE(std::abs(pf.state()[0] - exact.state()[0])
-            <= pf_standard_errors * stats.standard_error);
+    REQUIRE(std::abs(pf.state()[0] - exact.state()[0]) <= pf_standard_errors * stats.standard_error);
 
     // That the measurements conditioned the cloud at all is a separate claim, and
     // it has a falsifier that does not need the resampling event to be
@@ -535,8 +504,7 @@ TEST_CASE("PF with 10 particles still conditions on its measurements",
     REQUIRE(stats.standard_deviation < unconditioned_floor);
 }
 
-TEST_CASE("PF log-mode depletion resets the weights and reports it through health",
-          "[particle_filter][hardening][robustness]")
+TEST_CASE("PF log-mode depletion resets the weights and reports it through health", "[particle_filter][hardening][robustness]")
 {
     auto pf = make_pf();
     pf.predict(ctrlpp::Vector<double, 1>::Zero());
@@ -556,8 +524,7 @@ TEST_CASE("PF log-mode depletion resets the weights and reports it through healt
     CHECK(pf.health() == ctrlpp::pf_health::weights_reset);
 }
 
-TEST_CASE("PF linear-mode total underflow resets the weights and reports it through health",
-          "[particle_filter][hardening][robustness]")
+TEST_CASE("PF linear-mode total underflow resets the weights and reports it through health", "[particle_filter][hardening][robustness]")
 {
     ctrlpp::Matrix<double, 2, 2> Q = ctrlpp::Matrix<double, 2, 2>::Identity() * 0.01;
     ctrlpp::Matrix<double, 1, 1> R;
@@ -570,8 +537,7 @@ TEST_CASE("PF linear-mode total underflow resets the weights and reports it thro
     ctrlpp::pf_config<double, 2, 1, 1> cfg{.Q = Q, .R = R, .x0 = x0, .P0 = P0};
     cfg.weights = ctrlpp::weight_representation::linear;
 
-    auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<NP>(
-        pf_linear_dynamics{}, pf_position_measurement{}, cfg, std::mt19937_64{42}));
+    auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<NP>(pf_linear_dynamics{}, pf_position_measurement{}, cfg, std::mt19937_64{42}));
 
     // exp(x) underflows to zero once x < log(denorm_min); the Gaussian
     // log-likelihood carries a -0.5 * (z - x_i)^2 / R term, so any innovation
@@ -594,8 +560,7 @@ TEST_CASE("PF linear-mode total underflow resets the weights and reports it thro
     check_uniform_weight_identity(pf);
 }
 
-TEST_CASE("PF bearing wrap likelihood fixes the +/-pi cut where the Gaussian policy inverts",
-          "[particle_filter][hardening][likelihood]")
+TEST_CASE("PF bearing wrap likelihood fixes the +/-pi cut where the Gaussian policy inverts", "[particle_filter][hardening][likelihood]")
 {
     const double pi = std::numbers::pi_v<double>;
     const double R_scalar = 0.1;
@@ -640,9 +605,7 @@ TEST_CASE("PF bearing wrap likelihood fixes the +/-pi cut where the Gaussian pol
     P0 << 0.25;
 
     auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<500>(
-        bearing_dynamics{}, bearing_measurement{},
-        ctrlpp::pf_config<double, 1, 1, 1>{.Q = Q, .R = R, .x0 = x0, .P0 = P0},
-        std::mt19937_64{7}, bearing_wrap_likelihood{}));
+            bearing_dynamics{}, bearing_measurement{}, ctrlpp::pf_config<double, 1, 1, 1>{.Q = Q, .R = R, .x0 = x0, .P0 = P0}, std::mt19937_64{7}, bearing_wrap_likelihood{}));
 
     std::mt19937_64 sensor_rng{99};
     std::normal_distribution<double> noise(0.0, std::sqrt(R_scalar));
@@ -663,7 +626,8 @@ TEST_CASE("PF bearing wrap likelihood fixes the +/-pi cut where the Gaussian pol
     CHECK(std::abs(wrapped_err) < std::sqrt(R_scalar));
 }
 
-namespace {
+namespace
+{
 
 struct identity_dynamics
 {
@@ -686,8 +650,7 @@ auto diag2(double a, double b) -> ctrlpp::Matrix<double, 2, 2>
 
 }
 
-TEST_CASE("PF samples a rank-one process noise as the covariance it was given",
-          "[particle_filter][hardening][sampling]")
+TEST_CASE("PF samples a rank-one process noise as the covariance it was given", "[particle_filter][hardening][sampling]")
 {
     // The discretized white-noise-acceleration Q is rank one with an exactly zero
     // second Cholesky pivot. A point-mass prior and identity dynamics make the
@@ -696,8 +659,7 @@ TEST_CASE("PF samples a rank-one process noise as the covariance it was given",
     constexpr std::size_t NP = 4000;
     ctrlpp::Matrix<double, 2, 2> Q;
     Q << 1.0, 2.0, 2.0, 4.0;
-    const pf_config_2 config{.Q = Q, .R = ctrlpp::Matrix<double, 1, 1>::Identity(), .x0 = ctrlpp::Vector<double, 2>::Zero(),
-                             .P0 = ctrlpp::Matrix<double, 2, 2>::Zero()};
+    const pf_config_2 config{.Q = Q, .R = ctrlpp::Matrix<double, 1, 1>::Identity(), .x0 = ctrlpp::Vector<double, 2>::Zero(), .P0 = ctrlpp::Matrix<double, 2, 2>::Zero()};
 
     auto pf = ctrlpp::test::constructed(ctrlpp::make_particle_filter<NP>(identity_dynamics{}, pf_position_measurement{}, config, std::mt19937_64{42}));
     pf.predict(ctrlpp::Vector<double, 1>::Zero());
@@ -714,8 +676,7 @@ TEST_CASE("PF samples a rank-one process noise as the covariance it was given",
     }
 }
 
-TEST_CASE("PF factory refuses a configuration with no Gaussian to sample or score",
-          "[particle_filter][hardening][negative]")
+TEST_CASE("PF factory refuses a configuration with no Gaussian to sample or score", "[particle_filter][hardening][negative]")
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     const pf_config_2 valid{};
@@ -775,8 +736,7 @@ TEST_CASE("PF factory refuses a configuration with no Gaussian to sample or scor
     }
 }
 
-TEST_CASE("PF factory refuses a structurally asymmetric multi-output measurement noise",
-          "[particle_filter][hardening][negative]")
+TEST_CASE("PF factory refuses a structurally asymmetric multi-output measurement noise", "[particle_filter][hardening][negative]")
 {
     struct full_measurement
     {
@@ -792,8 +752,7 @@ TEST_CASE("PF factory refuses a structurally asymmetric multi-output measurement
 
 // At this scale the relative floor 2 eps max|Q_ij| underflows to zero, so Q is
 // judged against the absolute floor 2 denorm_min.
-TEST_CASE("PF factory accepts a subnormal-scale process noise within the underflow floor",
-          "[particle_filter][hardening][construction]")
+TEST_CASE("PF factory accepts a subnormal-scale process noise within the underflow floor", "[particle_filter][hardening][construction]")
 {
     const double dm = std::numeric_limits<double>::denorm_min();
     pf_config_2 config{};
@@ -803,8 +762,7 @@ TEST_CASE("PF factory accepts a subnormal-scale process noise within the underfl
     CHECK(ctrlpp::make_particle_filter<16>(identity_dynamics{}, pf_position_measurement{}, config).has_value());
 }
 
-TEST_CASE("PF factory refuses a singular multi-output measurement noise",
-          "[particle_filter][hardening][negative]")
+TEST_CASE("PF factory refuses a singular multi-output measurement noise", "[particle_filter][hardening][negative]")
 {
     struct full_measurement
     {
@@ -817,8 +775,7 @@ TEST_CASE("PF factory refuses a singular multi-output measurement noise",
     CHECK(pf.error() == ctrlpp::filter_error::singular_measurement_noise);
 }
 
-TEST_CASE("PF factory accepts a singular positive semidefinite Q and P0",
-          "[particle_filter][hardening][construction]")
+TEST_CASE("PF factory accepts a singular positive semidefinite Q and P0", "[particle_filter][hardening][construction]")
 {
     ctrlpp::Matrix<double, 2, 2> rank_one;
     rank_one << 1.0, 2.0, 2.0, 4.0;
@@ -830,8 +787,7 @@ TEST_CASE("PF factory accepts a singular positive semidefinite Q and P0",
         CHECK(p == config.x0);
 }
 
-TEST_CASE("PF factory samples a positive-definite configuration through its Cholesky factors",
-          "[particle_filter][hardening][construction]")
+TEST_CASE("PF factory samples a positive-definite configuration through its Cholesky factors", "[particle_filter][hardening][construction]")
 {
     // Replays the draws the filter makes (one normal distribution across the
     // prior, then a fresh one per particle in each predict) through the
@@ -872,8 +828,7 @@ TEST_CASE("PF factory samples a positive-definite configuration through its Chol
         CHECK(pf.particles()[i] == expected[i]);
 }
 
-TEST_CASE("PF factory samples a drift-asymmetric process noise through the factor of its symmetrization",
-          "[particle_filter][hardening][construction]")
+TEST_CASE("PF factory samples a drift-asymmetric process noise through the factor of its symmetrization", "[particle_filter][hardening][construction]")
 {
     constexpr std::size_t NP = 8;
     ctrlpp::Matrix<double, 2, 2> drifted;
@@ -904,7 +859,8 @@ TEST_CASE("PF factory samples a drift-asymmetric process noise through the facto
     }
 }
 
-namespace {
+namespace
+{
 
 // Sends every coordinate to `high` or `low` by its sign, so one predict places
 // the cloud at the edge of the representable range. The input is added so a
@@ -955,8 +911,7 @@ auto make_saturating_pf(const overflow_case& c, ctrlpp::weight_representation we
     config.ess_threshold = ess_threshold;
     config.roughening_scale = c.roughening_scale;
     config.weights = weights;
-    return ctrlpp::test::constructed(ctrlpp::make_particle_filter<overflow_particles>(
-        saturating_dynamics{c.high, c.low}, scaled_position_measurement{}, config, std::mt19937_64{42}));
+    return ctrlpp::test::constructed(ctrlpp::make_particle_filter<overflow_particles>(saturating_dynamics{c.high, c.low}, scaled_position_measurement{}, config, std::mt19937_64{42}));
 }
 
 auto all_particles_finite(const auto& pf) -> bool
@@ -995,8 +950,7 @@ void check_rolled_back_resampling(const overflow_case& c, ctrlpp::weight_represe
 
 }
 
-TEST_CASE("PF rolls back a resampling whose roughening range overflows and keeps the step's weights",
-          "[particle_filter][hardening][robustness]")
+TEST_CASE("PF rolls back a resampling whose roughening range overflows and keeps the step's weights", "[particle_filter][hardening][robustness]")
 {
     for(const auto weights : {ctrlpp::weight_representation::log, ctrlpp::weight_representation::linear})
     {
@@ -1005,8 +959,7 @@ TEST_CASE("PF rolls back a resampling whose roughening range overflows and keeps
     }
 }
 
-TEST_CASE("PF rolls back a resampling whose roughening jitter overflows and keeps the step's weights",
-          "[particle_filter][hardening][robustness]")
+TEST_CASE("PF rolls back a resampling whose roughening jitter overflows and keeps the step's weights", "[particle_filter][hardening][robustness]")
 {
     for(const auto weights : {ctrlpp::weight_representation::log, ctrlpp::weight_representation::linear})
     {
@@ -1015,8 +968,7 @@ TEST_CASE("PF rolls back a resampling whose roughening jitter overflows and keep
     }
 }
 
-TEST_CASE("PF rolled-back resampling sits between a weight reset and a non-finite estimate in severity",
-          "[particle_filter][hardening][robustness]")
+TEST_CASE("PF rolled-back resampling sits between a weight reset and a non-finite estimate in severity", "[particle_filter][hardening][robustness]")
 {
     for(const auto weights : {ctrlpp::weight_representation::log, ctrlpp::weight_representation::linear})
     {

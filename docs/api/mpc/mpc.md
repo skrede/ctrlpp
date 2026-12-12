@@ -56,7 +56,7 @@ Configuration struct `mpc_config<Scalar, NX, NU, NY = NX>` passed at constructio
 
 ### Soft state constraints
 
-The state bounds are softened when `x_min` or `x_max` is set and `hard_state_constraints` is false. The QP then carries two nonnegative slacks `s+_{k,i}` and `s-_{k,i}` per state component and stage `k = 1 ... N`, couples them into the bound row as `x_min_i <= x_{k,i} - s+_{k,i} + s-_{k,i} <= x_max_i`, and poses `s+_{k,i} >= 0` and `s-_{k,i} >= 0` as rows after the terminal-set rows, because the QP backends bound rows, not variables. The QP objective is `z^T P z / 2 + q^T z`, and the slacks add `w_i (s+_{k,i} + s-_{k,i}) + rho_i ((s+_{k,i})^2 + (s-_{k,i})^2) / 2` to it. The linear weight `w_i` is `soft_state_linear_penalty(i)` when that is set, else `soft_linear_penalty`; the quadratic weight `rho_i` is `soft_state_penalty(i)` when that is set, else `soft_penalty`. At the optimum at most one slack of a pair is nonzero, so an excess `d` beyond a bound costs `w_i d + rho_i d^2 / 2`. This is the penalty of Borrelli, Bemporad and Morari, *Predictive Control for Linear and Hybrid Systems*, 2017, Sec. 12.6, Eq. (12.46), p. 265; their quadratic weight corresponds to `rho_i / 2` here.
+The state bounds are softened when `x_min` or `x_max` is set and `hard_state_constraints` is false. The QP then carries two nonnegative slacks `s+_{k,i}` and `s-_{k,i}` per state component and stage `k = 1 ... N`, couples them into the bound row as `x_min_i <= x_{k,i} - s+_{k,i} + s-_{k,i} <= x_max_i`, and poses `s+_{k,i} >= 0` and `s-_{k,i} >= 0` as rows after the terminal-set rows, because the QP backends bound rows, not variables. The QP objective is `z^T P z / 2 + q^T z`, and the slacks add `w_i (s+_{k,i} + s-_{k,i}) + rho_i ((s+_{k,i})^2 + (s-_{k,i})^2) / 2` to it. The linear weight `w_i` is `soft_state_linear_penalty(i)` when that is set, else `soft_linear_penalty`; the quadratic weight `rho_i` is `soft_state_penalty(i)` when that is set, else `soft_penalty`. At the optimum at most one slack of a pair is nonzero, so an excess `d` beyond a bound costs `w_i d + rho_i d^2 / 2`. This is the penalty of Borrelli, Bemporad and Morari, *Predictive Control for Linear and Hybrid Systems*, 2017, Sec. 12.6, Eq. (12.46), p. 266; their quadratic weight corresponds to `rho_i / 2` here.
 
 By their Eq. (12.47), p. 265, when the linear weight exceeds the largest optimal multiplier of the hard problem's state-bound rows, with any nonnegative quadratic weight, the softened problem returns the hard problem's solution whenever the hard problem is feasible; when the state bounds alone make the hard problem infeasible, the softened problem still has a solution. The book states the condition for one weight shared by all rows, under its hypotheses of a strictly convex cost and an optimal multiplier that exists. Applying the same argument to each state's rows gives a per-state form: the softened problem returns the hard solution when every `w_i` exceeds the largest multiplier among state `i`'s bound rows over the horizon. This per-state form follows from their argument; the book does not state it.
 
@@ -124,6 +124,7 @@ The configuration is validated once here, before any dimension product is formed
 | while the state bounds are soft: `soft_penalty`, or a set `soft_state_penalty`, is non-finite or non-positive in some entry, or `soft_linear_penalty`, or a set `soft_state_linear_penalty`, is non-finite or negative in some entry | `controller_construction_error` | `invalid_constraint_penalty` |
 | a polytopic `terminal_constraint_set` has `H.rows() != h.size()` | `controller_construction_error` | `mismatched_terminal_set` |
 | that polytope's `H` holds a NaN or an infinity, or its `h` holds a NaN | `controller_construction_error` | `non_finite_terminal_set` |
+| that polytope's `h` holds `-inf`, a row no state satisfies | `controller_construction_error` | `empty_terminal_set` |
 | an ellipsoidal `terminal_constraint_set` has a `P` that holds a NaN or an infinity | `controller_construction_error` | `non_finite_terminal_set` |
 | that `P` is asymmetric beyond rounding drift | `controller_construction_error` | `asymmetric_terminal_set` |
 | that `P` is not positive semidefinite | `controller_construction_error` | `indefinite_terminal_set` |
@@ -137,7 +138,7 @@ The configuration is validated once here, before any dimension product is formed
 
 Each weight is checked completely (finite, symmetric, semidefinite) before the next one, so an indefinite `Q` is reported ahead of a non-finite `R`.
 
-The terminal set is checked after the penalties and before the plant. An ellipsoid `{x : x^T P x <= alpha}` needs `P` positive semidefinite, not definite, under the weights' own rules: drift within their rounding bound is symmetrized in the controller's copy, so the posed rows use one symmetric `P`. The QP holds the ellipsoid as its inscribed box in `P`'s eigenbasis, `|v_i^T x| <= sqrt(alpha / (NX lambda_i))`. An eigenvalue within the admission's semidefiniteness floor of zero is a null direction of `P`, and the box is left open along it, which is exact for every `alpha >= 0`; `alpha = 0` pins the other directions to zero. In a polytope, an entry of `h` that is `+inf` leaves its row vacuous. An entry of `-inf` poses an empty set, which `create` does not test for: both shipped backends refuse its bounds at setup, so `create` returns their setup error (`osqp_setup_error::setup_failed`, `argmin_qp_setup_error::pose_failed`). Emptiness of finite rows is not tested either; it shows up as an infeasible solve.
+The terminal set is checked after the penalties and before the plant. An ellipsoid `{x : x^T P x <= alpha}` needs `P` positive semidefinite, not definite, under the weights' own rules: drift within their rounding bound is symmetrized in the controller's copy, so the posed rows use one symmetric `P`. The QP holds the ellipsoid as its inscribed box in `P`'s eigenbasis, `|v_i^T x| <= sqrt(alpha / (NX lambda_i))`. An eigenvalue within the admission's semidefiniteness floor of zero is a null direction of `P`, and the box is left open along it, which is exact for every `alpha >= 0`; `alpha = 0` pins the other directions to zero. In a polytope, an entry of `h` that is `+inf` leaves its row vacuous. An entry of `-inf` poses an empty set and is refused with `empty_terminal_set`; every row's open lower side is posed as `-inf`, so such a row has `-inf` on both sides, which `argmin_qp_solver` accepts at setup. Emptiness of finite rows is not tested either; it shows up as an infeasible solve.
 
 Equal bounds pin a variable and are accepted, as is an infinite bound in its open direction (`u_min = -inf`, `u_max = +inf`). A rate bound of zero, `-0.0` or `+inf` is accepted.
 
@@ -169,7 +170,13 @@ Both `mpc` and `nmpc` share one failure contract. Every
   - `solved_inaccurate`: a usable iterate was returned but tolerances were only
     partially met.
   - `budget_exhausted`: the iteration or time budget ran out, but the best iterate
-    found is still returned so it can be commanded knowingly.
+    found is still returned so it can be commanded knowingly. That iterate is not
+    projected onto the constraints, so its input can lie outside `[u_min, u_max]`
+    and break the rate bound: with `|u| <= 1` and OSQP stopped after 25
+    iterations, `mpc` returned `u_0 = -3.09`. The input is returned as the solver
+    left it, not clamped, and the status is the flag: before commanding a
+    `budget_exhausted` input, read `diagnostics().max_path_constraint_violation`,
+    which covers the input and rate rows, or saturate it.
 - On the **error branch** the result holds a `solver_error` and no input:
   - `infeasible`: the problem as posed has no feasible point.
   - `invalid_problem`: the problem is unbounded, non-convex, the solver reported an
@@ -309,7 +316,7 @@ using terminal_ingredients_error = std::variant<terminal_set_error, dare_error>;
 | `set` | `ellipsoidal_set<Scalar, NX>` | The ellipsoid `{x : x^T P x <= alpha}` with the largest `alpha` inside the input and state faces. The QP encodes its inscribed box in `P`'s eigenbasis, which is not positively invariant under `u = K x` and gives no recursive-feasibility guarantee. Only the input bounds are checked to straddle zero: a state bound that excludes the origin still caps `alpha` at a positive level, and the ellipsoid then lies outside that bound |
 | `invariant_set` | `expected<polytopic_set<Scalar, NX>, terminal_set_error>` | The maximal output admissible set of `A + B K` inside `{x_min <= x <= x_max, u_min <= K x <= u_max}`: the invariant terminal set of the LQR law, as a minimal set of unit rows |
 
-The function's own error channel carries the failures of `Qf` and `set`, as one of two alternatives. The `terminal_set_error` alternative is `singular_input_weight`, checked first with the same rank test as `mpc::create` and independently of `A`, or the ellipsoid's refusal, `input_zero_not_interior` or `empty_terminal_set`. The `dare_error` alternative is a Riccati solve that declines, carrying the solve's own enumerator, as `mpc::create` does with `Qf` unset. The output admissible set has its own outcome in its field, so its refusal never fails the call:
+The function's own error channel carries the failures of `Qf` and `set`, as one of two alternatives. The `terminal_set_error` alternative is `singular_input_weight`, checked first with the same rank test as `mpc::create` and independently of `A`, or the ellipsoid's refusal, `non_finite_input`, `input_zero_not_interior` or `empty_terminal_set`. The `dare_error` alternative is a Riccati solve that declines, carrying the solve's own enumerator, as `mpc::create` does with `Qf` unset. The output admissible set has its own outcome in its field, so its refusal never fails the call:
 
 | `invariant_set` error | Cause |
 |-----------------------|-------|
@@ -336,7 +343,7 @@ Every terminal-set construction reports its refusals as one `terminal_set_error`
 | `origin_not_interior` | A finite state or input bound does not strictly straddle zero |
 | `dimension_unsupported` | The state dimension exceeds the four that vertex enumeration is restricted to |
 | `certification_failed` | The constructed set failed its own check on its vertices, or a vertex enumeration returned fewer than `NX + 1` vertices; no set is returned |
-| `non_finite_input` | `A_K` or `K` contains NaN or Inf, or a bound is NaN; an infinite bound is an absent side, not corrupt data |
+| `non_finite_input` | `A_K` or `K` contains NaN or Inf, or a bound is NaN; an infinite bound is an absent side, not corrupt data. From `compute_ellipsoidal_set`, `P` or `K` contains NaN or Inf, or a bound is NaN |
 | `singular_input_weight` | `R` is rank-deficient to the reciprocal-pivot test the Riccati solve applies to its equilibrated weighting, so the terminal cost and gain cannot be formed |
 
 ### compute_output_admissible_set

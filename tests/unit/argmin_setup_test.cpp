@@ -20,7 +20,7 @@ namespace
 
 constexpr double inf = std::numeric_limits<double>::infinity();
 
-using capped_solver  = ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp, true, 3, 3>;
+using capped_solver = ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp, true, 3, 3>;
 using static_problem = ctrlpp::nlp_problem_static<double, 3>;
 
 struct linear_rows
@@ -40,16 +40,13 @@ template <typename Problem>
 auto make_projection(const Eigen::VectorXd& target, const linear_rows& rows) -> Problem
 {
     Problem problem{};
-    problem.n_vars        = static_cast<int>(target.size());
+    problem.n_vars = static_cast<int>(target.size());
     problem.n_constraints = static_cast<int>(rows.coefficients.rows());
-    problem.cost_cb          = [target](std::span<const double> x) { return 0.5 * (as_vector(x) - target).squaredNorm(); };
-    problem.gradient_cb      = [target](std::span<const double> x, std::span<double> g)
-    { Eigen::Map<Eigen::VectorXd>(g.data(), target.size()) = as_vector(x) - target; };
-    problem.constraints_cb = [a = rows.coefficients](std::span<const double> x, std::span<double> c)
-    { Eigen::Map<Eigen::VectorXd>(c.data(), a.rows()) = a * as_vector(x); };
+    problem.cost_cb = [target](std::span<const double> x) { return 0.5 * (as_vector(x) - target).squaredNorm(); };
+    problem.gradient_cb = [target](std::span<const double> x, std::span<double> g) { Eigen::Map<Eigen::VectorXd>(g.data(), target.size()) = as_vector(x) - target; };
+    problem.constraints_cb = [a = rows.coefficients](std::span<const double> x, std::span<double> c) { Eigen::Map<Eigen::VectorXd>(c.data(), a.rows()) = a * as_vector(x); };
     // The raw Jacobian is column-major, n_constraints x n_vars.
-    problem.constraint_jacobian_cb = [a = rows.coefficients](std::span<const double>, std::span<double> jac)
-    { Eigen::Map<Eigen::MatrixXd>(jac.data(), a.rows(), a.cols()) = a; };
+    problem.constraint_jacobian_cb = [a = rows.coefficients](std::span<const double>, std::span<double> jac) { Eigen::Map<Eigen::MatrixXd>(jac.data(), a.rows(), a.cols()) = a; };
     problem.x_lower = decltype(problem.x_lower)::Constant(target.size(), -10.0);
     problem.x_upper = decltype(problem.x_upper)::Constant(target.size(), 10.0);
     problem.c_lower = rows.lower;
@@ -102,9 +99,9 @@ auto optimum_tolerance(const Eigen::MatrixXd& active, double kkt_tol) -> double
 {
     const Eigen::Index n = active.cols();
     const Eigen::Index m = active.rows();
-    Eigen::MatrixXd kkt  = Eigen::MatrixXd::Zero(n + m, n + m);
+    Eigen::MatrixXd kkt = Eigen::MatrixXd::Zero(n + m, n + m);
     kkt.topLeftCorner(n, n).setIdentity();
-    kkt.topRightCorner(n, m)   = active.transpose();
+    kkt.topRightCorner(n, m) = active.transpose();
     kkt.bottomLeftCorner(m, n) = active;
     const Eigen::JacobiSVD<Eigen::MatrixXd> svd(kkt);
     return std::sqrt(static_cast<double>(n + m)) * kkt_tol / svd.singularValues().minCoeff();
@@ -125,7 +122,6 @@ void check_reaches(const ctrlpp::nlp_result<double>& result, const Eigen::Vector
     CHECK((result.x - optimum).lpNorm<Eigen::Infinity>() <= tolerance);
 }
 
-
 auto equality_rows(const Eigen::MatrixXd& a, const Eigen::VectorXd& value) -> linear_rows
 {
     return {a, value, value};
@@ -134,7 +130,7 @@ auto equality_rows(const Eigen::MatrixXd& a, const Eigen::VectorXd& value) -> li
 constexpr std::size_t nx = 2;
 constexpr std::size_t nu = 1;
 constexpr std::size_t nh = 5;
-constexpr int nv         = static_cast<int>((nh + 1) * nx + nh * nu);
+constexpr int nv = static_cast<int>((nh + 1) * nx + nh * nu);
 constexpr int posed_rows = static_cast<int>(nx * (nh + 1));
 
 struct double_integrator
@@ -153,8 +149,8 @@ auto bounded_input_config() -> ctrlpp::nmpc_config<double, nx, nu>
 {
     ctrlpp::nmpc_config<double, nx, nu> config{};
     config.horizon = static_cast<int>(nh);
-    config.u_min   = ctrlpp::Vector<double, nu>::Constant(-1.0);
-    config.u_max   = ctrlpp::Vector<double, nu>::Constant(1.0);
+    config.u_min = ctrlpp::Vector<double, nu>::Constant(-1.0);
+    config.u_max = ctrlpp::Vector<double, nu>::Constant(1.0);
     return config;
 }
 }
@@ -194,7 +190,7 @@ TEST_CASE("a two-sided row counts twice against MaxM", "[argmin][setup][cap]")
 TEST_CASE("a cap refusal leaves the solver as it was", "[argmin][setup][cap]")
 {
     capped_solver solver;
-    const auto fits     = make_projection<static_problem>(projection_target(), three_partitioned_rows());
+    const auto fits = make_projection<static_problem>(projection_target(), three_partitioned_rows());
     const auto one_over = make_projection<static_problem>(projection_target(), four_partitioned_rows());
     const auto two_over = make_projection<static_problem>(projection_target(), two_two_sided_rows());
 
@@ -212,7 +208,7 @@ TEST_CASE("a cap refusal leaves the solver as it was", "[argmin][setup][cap]")
 TEST_CASE("a problem whose n_vars differs from the fixed NV is refused", "[argmin][setup][shape]")
 {
     capped_solver solver;
-    auto problem   = make_projection<static_problem>(projection_target(), three_partitioned_rows());
+    auto problem = make_projection<static_problem>(projection_target(), three_partitioned_rows());
     problem.n_vars = 2;
 
     const auto refused = solver.setup(problem);
@@ -242,7 +238,7 @@ TEST_CASE("more equality rows than decision variables are refused", "[argmin][se
     SECTION("two equality rows on two variables set up and solve")
     {
         const Eigen::MatrixXd a = Eigen::Matrix2d::Identity();
-        const auto problem      = make_projection<ctrlpp::nlp_problem<double>>(target, equality_rows(a, Eigen::Vector2d{0.5, 0.5}));
+        const auto problem = make_projection<ctrlpp::nlp_problem<double>>(target, equality_rows(a, Eigen::Vector2d{0.5, 0.5}));
         dynamic_solver solver;
 
         REQUIRE(solver.setup(problem).has_value());
@@ -255,7 +251,7 @@ TEST_CASE("setup refuses with the first failing check", "[argmin][setup][shape]"
     SECTION("constraint rows on the unconstrained bridge come before a dimension mismatch")
     {
         ctrlpp::argmin_solver<double, ctrlpp::argmin_lbfgsb, false, 3> solver;
-        auto problem   = make_projection<static_problem>(projection_target(), three_partitioned_rows());
+        auto problem = make_projection<static_problem>(projection_target(), three_partitioned_rows());
         problem.n_vars = 2;
 
         const auto refused = solver.setup(problem);
@@ -267,7 +263,7 @@ TEST_CASE("setup refuses with the first failing check", "[argmin][setup][shape]"
     SECTION("a dimension mismatch comes before the cap")
     {
         capped_solver solver;
-        auto problem   = make_projection<static_problem>(projection_target(), four_partitioned_rows());
+        auto problem = make_projection<static_problem>(projection_target(), four_partitioned_rows());
         problem.n_vars = 2;
 
         const auto refused = solver.setup(problem);
@@ -311,4 +307,91 @@ TEST_CASE("nmpc_static refuses a solver whose cap is below the posed rows", "[ar
         REQUIRE(created.has_value());
         CHECK(created->solve(ctrlpp::Vector<double, nx>{1.0, 0.0}).has_value());
     }
+}
+
+TEST_CASE("a negative evaluation budget is refused at setup", "[argmin][setup][settings]")
+{
+    using dynamic_solver = ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp>;
+    const auto problem = make_projection<ctrlpp::nlp_problem<double>>(projection_target(), three_partitioned_rows());
+    ctrlpp::argmin_settings<double> settings{};
+
+    SECTION("max_eval = -1 is refused before the problem is checked")
+    {
+        settings.max_eval = -1;
+        dynamic_solver solver{settings};
+
+        const auto refused = solver.setup(problem);
+
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error() == ctrlpp::argmin_setup_error::invalid_settings);
+        CHECK(solve_from_origin(solver, 3).status == ctrlpp::solve_status::error);
+    }
+
+    SECTION("max_eval = 0 is admitted and runs no iteration")
+    {
+        settings.max_eval = 0;
+        dynamic_solver solver{settings};
+
+        REQUIRE(solver.setup(problem).has_value());
+        CHECK(solve_from_origin(solver, 3).iterations == 0);
+    }
+
+    SECTION("a nonlinear controller turns the refusal into its setup alternative")
+    {
+        ctrlpp::argmin_settings<double> negative{};
+        negative.max_eval = -1;
+        using controller = ctrlpp::nmpc_dynamic<double, nx, nu, ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp>, double_integrator>;
+        const auto created = controller::create(double_integrator{}, bounded_input_config(), ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp>{negative});
+
+        REQUIRE_FALSE(created.has_value());
+        const auto* cause = std::get_if<ctrlpp::argmin_setup_error>(&created.error());
+        REQUIRE(cause != nullptr);
+        CHECK(*cause == ctrlpp::argmin_setup_error::invalid_settings);
+    }
+}
+
+TEST_CASE("a negative step budget reports an error without stepping", "[argmin][setup][settings]")
+{
+    ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp> solver;
+    const auto problem = make_projection<ctrlpp::nlp_problem<double>>(projection_target(), three_partitioned_rows());
+    REQUIRE(solver.setup(problem).has_value());
+
+    const auto result = solver.step(ctrlpp::nlp_update<double>{Eigen::VectorXd::Zero(3)}, -1);
+
+    CHECK(result.status == ctrlpp::solve_status::error);
+    CHECK(result.x.size() == 0);
+}
+
+TEST_CASE("a solve before setup reports an error", "[argmin][setup][order]")
+{
+    SECTION("constrained bridge")
+    {
+        ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp> solver;
+        const auto result = solve_from_origin(solver, 3);
+        CHECK(result.status == ctrlpp::solve_status::error);
+        CHECK(result.x.size() == 0);
+    }
+
+    SECTION("unconstrained bridge, write-into solve and step")
+    {
+        ctrlpp::argmin_solver<double, ctrlpp::argmin_lbfgsb, false> solver;
+        Eigen::VectorXd solution = Eigen::VectorXd::Zero(3);
+        const ctrlpp::nlp_update<double> update{Eigen::VectorXd::Zero(3)};
+        CHECK(solver.solve_into(update, solution).status == ctrlpp::solve_status::error);
+        CHECK(solver.step(update, 5).status == ctrlpp::solve_status::error);
+    }
+
+    SECTION("a copy of a solver never set up")
+    {
+        const ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp> source;
+        ctrlpp::argmin_solver<double, ctrlpp::argmin_nw_sqp> copy{source};
+        CHECK(solve_from_origin(copy, 3).status == ctrlpp::solve_status::error);
+    }
+}
+
+TEST_CASE("a default nlp_result reports an error", "[argmin][setup][result]")
+{
+    const ctrlpp::nlp_result<double> result{};
+    CHECK(result.status == ctrlpp::solve_status::error);
+    CHECK(result.stop_criterion == ctrlpp::nlp_stop_criterion::unreported);
 }

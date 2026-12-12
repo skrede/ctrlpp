@@ -29,6 +29,14 @@ auto setup_qp_solver(Solver& solver, const Problem& problem) -> decltype(solver.
 template <typename Solver, typename Problem>
 using qp_setup_error_t = typename decltype(setup_qp_solver(std::declval<Solver&>(), std::declval<const Problem&>()))::error_type;
 
+// The moving-horizon estimator builds its solver through this, telling it whether the window carries slacks; a backend
+// whose defaults suit a controller's command tolerance but not an estimate specializes it in its own header.
+template <typename Solver>
+Solver default_window_solver(bool /*softened*/)
+{
+    return Solver{};
+}
+
 }
 
 }

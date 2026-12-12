@@ -1,11 +1,9 @@
 #ifndef HPP_GUARD_CTRLPP_ESTIMATION_DETAIL_PF_PARTICLES_H
 #define HPP_GUARD_CTRLPP_ESTIMATION_DETAIL_PF_PARTICLES_H
 
-#include "ctrlpp/estimation/detail/pf_storage.h"
+#include "ctrlpp/estimation/detail/pf_moments.h"
 
 #include "ctrlpp/estimation/particle_filter_types.h"
-
-#include "ctrlpp/detail/covariance_ops.h"
 
 #include <array>
 #include <cmath>
@@ -18,90 +16,17 @@ namespace ctrlpp::detail
 
 template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY, std::size_t NP, typename Dynamics, typename Measurement, typename Resampler, typename Rng,
         typename Likelihood>
-class pf_particles : protected pf_storage<Scalar, NX, NU, NY, NP, Dynamics, Measurement, Resampler, Rng, Likelihood>
+class pf_particles : protected pf_moments<Scalar, NX, NU, NY, NP, Dynamics, Measurement, Resampler, Rng, Likelihood>
 {
-    using base = pf_storage<Scalar, NX, NU, NY, NP, Dynamics, Measurement, Resampler, Rng, Likelihood>;
+    using base = pf_moments<Scalar, NX, NU, NY, NP, Dynamics, Measurement, Resampler, Rng, Likelihood>;
 
 public:
     using typename base::state_vector_t;
     using typename base::input_vector_t;
     using typename base::output_vector_t;
 
-    state_vector_t weighted_mean() const
-    {
-        state_vector_t mean = state_vector_t::Zero();
-        if(this->m_weight_mode == weight_representation::log)
-        {
-            auto lin = log_to_linear();
-            for(std::size_t i = 0; i < NP; ++i)
-                mean += lin[i] * this->m_particles[i];
-        }
-        else
-        {
-            for(std::size_t i = 0; i < NP; ++i)
-                mean += this->m_linear_weights[i] * this->m_particles[i];
-        }
-        return mean;
-    }
-
-    Matrix<Scalar, NX, NX> covariance() const
-    {
-        const state_vector_t mean = weighted_mean();
-        Matrix<Scalar, NX, NX> P = Matrix<Scalar, NX, NX>::Zero();
-
-        if(this->m_weight_mode == weight_representation::log)
-        {
-            auto lin = log_to_linear();
-            for(std::size_t i = 0; i < NP; ++i)
-            {
-                auto diff = (this->m_particles[i] - mean).eval();
-                P += lin[i] * diff * diff.transpose();
-            }
-        }
-        else
-        {
-            for(std::size_t i = 0; i < NP; ++i)
-            {
-                auto diff = (this->m_particles[i] - mean).eval();
-                P += this->m_linear_weights[i] * diff * diff.transpose();
-            }
-        }
-
-        return detail::symmetrize(P);
-    }
-
-    state_vector_t map_estimate() const
-    {
-        std::size_t best = 0;
-        if(this->m_weight_mode == weight_representation::log)
-        {
-            for(std::size_t i = 1; i < NP; ++i)
-            {
-                if(this->m_log_weights[i] > this->m_log_weights[best])
-                    best = i;
-            }
-        }
-        else
-        {
-            for(std::size_t i = 1; i < NP; ++i)
-            {
-                if(this->m_linear_weights[i] > this->m_linear_weights[best])
-                    best = i;
-            }
-        }
-        return this->m_particles[best];
-    }
-
 protected:
     using base::base;
-
-    std::array<Scalar, NP> log_to_linear() const
-    {
-        std::array<Scalar, NP> lin;
-        for(std::size_t i = 0; i < NP; ++i)
-            lin[i] = std::exp(this->m_log_weights[i]);
-        return lin;
-    }
 
     void note_resampling_rolled_back()
     {

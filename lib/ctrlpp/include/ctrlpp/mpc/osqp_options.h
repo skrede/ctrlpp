@@ -17,6 +17,7 @@ struct osqp_options
     bool refine{true};
     double refine_eps_rel{1e-6};
     std::int32_t scaling{2};
+    std::int32_t check_termination{25};
 };
 
 }

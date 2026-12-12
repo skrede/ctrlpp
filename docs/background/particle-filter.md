@@ -147,7 +147,10 @@ coordinate $d$. This prevents the particle set from collapsing to a single
 point. ctrlpp uses $\sigma_d = K E_d N_p^{-1/n_x}$ [2, Sec. 4.2, p. 112], with $E_d$ the range
 (maximum minus minimum) of coordinate $d$ over the resampled set and $K$ the
 configured `roughening_scale`; a coordinate with zero range falls back to
-$\sigma_d = K \sqrt{Q_{dd}}$. Roughening is applied only after a resampling.
+$\sigma_d = K \sqrt{Q_{dd}}$. Roughening is applied only after a resampling, and
+only when `roughening_scale` is set: Gordon et al. add it for a prior and
+likelihood that barely overlap [2, Sec. 4.2, p. 112], and where the process
+noise already diversifies the set it only inflates the reported covariance.
 
 ## Convergence and Curse of Dimensionality
 

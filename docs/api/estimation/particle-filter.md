@@ -1,6 +1,6 @@
 # particle_filter
 
-Bootstrap Sequential Importance Resampling (SIR) particle filter with compile-time particle count, ESS-adaptive resampling, and roughening to prevent sample degeneracy. It represents the posterior with a weighted set of particles, so the posterior need not be Gaussian and the models may be strongly nonlinear. The process noise is additive Gaussian with covariance `Q`, and the measurement likelihood is Gaussian in `R` unless a likelihood policy is injected (see [Limitations](#limitations)). Supports both log-space and linear weight representations, weighted mean and highest-weight state extraction, and swappable resampling strategies.
+Bootstrap Sequential Importance Resampling (SIR) particle filter with compile-time particle count, ESS-adaptive resampling, and optional roughening against sample degeneracy. It represents the posterior with a weighted set of particles, so the posterior need not be Gaussian and the models may be strongly nonlinear. The process noise is additive Gaussian with covariance `Q`, and the measurement likelihood is Gaussian in `R` unless a likelihood policy is injected (see [Limitations](#limitations)). Supports both log-space and linear weight representations, weighted mean and highest-weight state extraction, and swappable resampling strategies.
 
 ## Header and Alias
 
@@ -47,7 +47,7 @@ using output_vector_t = Vector<Scalar, NY>;
 | `x0` | `Vector<Scalar, NX>` | Zero | Initial particle mean |
 | `P0` | `Matrix<Scalar, NX, NX>` | Identity | Initial particle dispersion covariance |
 | `ess_threshold` | `Scalar` | `-1` | Effective Sample Size below which resampling triggers; a negative value selects `NP / 2` |
-| `roughening_scale` | `Scalar` | `0.2` | Roughening constant applied after resampling; zero or negative disables roughening |
+| `roughening_scale` | `Scalar` | `0` | Roughening constant applied after resampling; zero or negative disables roughening. Off by default; see [Roughening](#roughening) |
 | `extraction` | `extraction_method` | `weighted_mean` | What `state()` returns (`weighted_mean` or `map`) |
 | `weights` | `weight_representation` | `log` | Weight storage mode (`log` for numerical stability, `linear` for simplicity) |
 
@@ -86,17 +86,20 @@ Measured with `g++ (GCC) 16.2.1`, `-std=c++20 -O2 -fno-exceptions -fno-rtti
 resampler, generator and likelihood, the factory called through a non-inlined
 wrapper into a function-local `static`:
 
-| NP | `sizeof(particle_filter)` | Factory frames | `resample_log` frame | `resample_linear` frame |
+| NP | `sizeof(particle_filter)` | Factory frames | Resampling frame | Log-weight conversion frame |
 |---:|---:|---:|---:|---:|
-| 100 | 8,256 | 8,352 | 2,464 | 1,648 |
-| 1,000 | 58,656 | 8,352 | 24,064 | 16,048 |
-| 4,000 | 226,656 | 8,352 | 96,064 | 64,048 |
+| 100 | 9,056 | 8,352 | 1,648 | 864 |
+| 1,000 | 66,656 | 8,352 | 16,048 | 8,064 |
+| 4,000 | 258,656 | 8,352 | 64,048 | 32,064 |
 
 The factory's frames do not depend on NP. The object holds the particles twice
-(the set and the set before the current resampling) and the weights three times
-(log, linear and staged). The resampling's frame does grow with NP: its index
-array, the resampler's cumulative sum and, in log mode, the linear weights are
-locals of NP entries each.
+(the set and the set before the current resampling) and the weights four times
+(log, linear, staged, and the weights the last resampling drew by, which the
+estimate is read from). The resampling's frame does grow with NP: its index
+array and the resampler's cumulative sum are locals of NP entries each. Both
+weight modes resample in that frame; in log mode it is entered from the
+conversion of the log-weights to linear ones, whose frame of NP entries stays
+on the stack beneath it.
 
 ```cpp
 template <std::size_t NP, typename Dynamics, typename Measurement, ctrlpp_floating_scalar Scalar,
@@ -153,7 +156,11 @@ point-mass prior are legitimate. The sampling factor is the Cholesky factor when
 the matrix is positive definite, and otherwise `V diag(sqrt(max(lambda, 0)))`
 from the symmetric eigendecomposition, which keeps every zero eigenvalue at zero
 so the particles carry exactly the covariance they were given. `ess_threshold`,
-`roughening_scale`, `extraction` and `weights` are not validated. The particles
+`roughening_scale`, `extraction` and `weights` are not validated. The effective
+sample size lies in `[1, NP]`, so an `ess_threshold` of NaN, or of a value in
+`(0, 1]` meant as a fraction of `NP`, never triggers a resampling; a NaN
+`roughening_scale` makes every roughening non-finite, so every resampling is
+undone and `health()` reports `resampling_rolled_back`. The particles
 are drawn from N(x0, P0) at construction, with uniform weights.
 
 ## Methods
@@ -182,7 +189,13 @@ The step is refused **before any weight is committed and before the random gener
 
 The new weights are computed into a staging array and committed only when none is NaN or +inf; a log-weight of -inf (a linear weight of zero) is a legitimate zero likelihood. On a step that runs, each weight is multiplied by the particle's likelihood from the configured policy (Gaussian by default; in log mode the log-likelihood is added), the weights are normalized (log-sum-exp in log mode), and the particles are resampled if the Effective Sample Size `1 / sum_i w_i^2` is below `ess_threshold`. Without a resampling the weights carry into the next update. A resampling draws NP indices with the resampler, replaces the set by the indexed copies, roughens it, and resets the weights to `1 / NP`.
 
+The estimate is taken before the resampling, as Arulampalam et al., "A Tutorial on Particle Filters", 2002, Sec. V-B.3, p. 183, prescribe, since resampling adds random variation to the set: after an `update` that resampled, `state()`, `weighted_mean()`, `covariance()` and `map_estimate()` read the set and the weights the resampling drew from, until the next `predict` or committed `update`. `particles()` returns the resampled set.
+
+#### Roughening
+
 Roughening jitters each coordinate `d` independently with N(0, sigma_d^2), `sigma_d = roughening_scale * E_d * NP^(-1/NX)`, where `E_d` is the range (maximum minus minimum) of that coordinate over the resampled set. A coordinate whose range is zero falls back to `sigma_d = roughening_scale * sqrt(Q_dd)`, and a coordinate whose sigma is still zero is left unjittered.
+
+Roughening is off by default. Gordon et al. 1993 (Sec. 4.2, p. 112) introduce it, with `roughening_scale = 0.2`, for a problem whose prior and likelihood barely overlap, and note for their first example that the process noise roughens the samples by itself. Where the process noise diversifies the set, roughening only widens it: on independent random walks observed directly (`Q = 0.01`, `R = 0.1`, 500 particles, 20 seeds of 250 steps), `roughening_scale = 0.2` raised the reported variance above the exact Riccati value by 7% at `NX = 4` and by 32% at `NX = 6`, against under 4% with roughening off, and the excess shrinks only as `NP^(-2/NX)`. Set it for a process noise too small to keep the set from collapsing, and for a small particle count: with 10 particles on a constant-velocity model (`Q = 0.01 I`, `R = 1`, 50 steps), the set without roughening collapsed onto a few velocities and its position estimate ended at 2.09 against the exact 1.01, while `roughening_scale = 0.2` kept it within three Monte-Carlo standard errors.
 
 When no particle explains a finite measurement (every likelihood is zero), the normalizer resets to uniform weights and `health()` reports `pf_health::weights_reset`. The step still succeeds: the posterior is valid but uninformed. This applies to both weight modes: the log mode resets when the maximum log-weight is -inf, and the linear mode resets when the total weight underflows to zero.
 
@@ -226,7 +239,7 @@ Three properties of the definition:
 state_vector_t map_estimate() const;
 ```
 
-Returns the particle with the highest weight, the lowest index on a tie. This is the highest-weight sample, not an estimate of the posterior's mode: whenever the weights are uniform, which they are right after every resampling, at construction and after a `weights_reset`, it returns `particles()[0]` (see [Limitations](#limitations)).
+Returns the particle with the highest weight, the lowest index on a tie; after an `update` that resampled, the highest-weight particle of the set it drew from. This is the highest-weight sample, not an estimate of the posterior's mode: whenever the weights are uniform, which they are at construction, after a `weights_reset` and from the `predict` that follows a resampling, it returns `particles()[0]` (see [Limitations](#limitations)).
 
 ### particles
 
@@ -398,11 +411,11 @@ int main()
 
 ### The default likelihood assumes additive Gaussian measurement noise
 
-The default policy `detail::gaussian_likelihood` scores each particle with the Gaussian log-density of `z - h(x)` with covariance `R`, the innovation formed as a plain vector difference. A measurement whose noise is not additive Gaussian, or that lives on a wrapped domain such as a bearing on `(-pi, pi]`, is scored wrongly: across the cut a prediction near `-pi` and a measurement near `+pi` differ by almost `2 pi` and receive almost no weight. Such measurements need a policy satisfying `pf_likelihood_model`, injected through the `Likelihood` template parameter and the trailing factory argument, as the usage example and `examples/pf/ctrlpp_pf_01_bearing_only.cpp` do. The process noise is always additive Gaussian, `x = f(x, u) + w` with `w ~ N(0, Q)`; a non-Gaussian or non-additive process noise is not supported. Measured on the usage example's track, which crosses the cut (built against libstdc++, whose normal distribution fixes the draws): with the wrapped policy the estimated `y` follows the true one with an RMS error of about 0.1; with the default likelihood it ends near `+2.9` against a true `-1.0`.
+The default policy `detail::gaussian_likelihood` scores each particle with the Gaussian log-density of `z - h(x)` with covariance `R`, the innovation formed as a plain vector difference. A measurement whose noise is not additive Gaussian, or that lives on a wrapped domain such as a bearing on `(-pi, pi]`, is scored wrongly: across the cut a prediction near `-pi` and a measurement near `+pi` differ by almost `2 pi` and receive almost no weight. Such measurements need a policy satisfying `pf_likelihood_model`, injected through the `Likelihood` template parameter and the trailing factory argument, as the usage example and `examples/pf/ctrlpp_pf_01_bearing_only.cpp` do. The process noise is always additive Gaussian, `x = f(x, u) + w` with `w ~ N(0, Q)`; a non-Gaussian or non-additive process noise is not supported. Measured on the usage example's track, which crosses the cut (built against libstdc++, whose normal distribution fixes the draws): with the wrapped policy the estimated `y` follows the true one with an RMS error of about 0.1; with the default likelihood the RMS error is about 0.28 and the estimate ends near `-0.52` against a true `-1.0`.
 
-### `map_estimate()` returns the first particle after a resample
+### `map_estimate()` returns the first particle while the weights are uniform
 
-`map_estimate()` returns the particle with the largest weight, the lowest index on a tie. A resampling resets every weight to the same `1 / NP` (or `-log NP` in log mode), so until the next `update` reweights the set, `map_estimate()` is `particles()[0]`: one roughened copy chosen by its position in the array, not the mode of the posterior. The same holds at construction and after a `weights_reset`. With `extraction` set to `map`, `state()` returns that particle on every step that resampled. No kernel density or other mode estimate is computed; the weighted mean, or a mode formed by the caller from `particles()`, is the alternative.
+`map_estimate()` returns the particle with the largest weight, the lowest index on a tie. A resampling resets every weight to the same `1 / NP` (or `-log NP` in log mode). Until the next `predict` the estimate still reads the weights the resampling drew from, but from that `predict` until the next `update` reweights the set, `map_estimate()` is `particles()[0]`: one copy chosen by its position in the array, not the mode of the posterior. The same holds at construction and after a `weights_reset`. With `extraction` set to `map`, `state()` returns that particle between such a `predict` and the next `update`. No kernel density or other mode estimate is computed; the weighted mean, or a mode formed by the caller from `particles()`, is the alternative.
 
 ## See Also
 

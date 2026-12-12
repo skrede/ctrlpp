@@ -58,6 +58,9 @@ protected:
     extraction_method m_extraction;
     weight_representation m_weight_mode;
     pf_health m_health;
+    // Set by a kept resampling and cleared by the next committed weights or predict: while set, the posterior is the set
+    // the resampling drew from, with the weights it drew by.
+    bool m_resampled;
 
     std::array<state_vector_t, NP> m_particles;
     // The set before the current resampling: the resampling gathers from it,
@@ -68,6 +71,7 @@ protected:
     // Staged so a refused update leaves the weights untouched; a member rather
     // than a local keeps the update's stack frame independent of NP.
     std::array<Scalar, NP> m_staged_weights;
+    std::array<Scalar, NP> m_posterior_weights;
 
     pf_storage(Dynamics&& dynamics, Measurement&& measurement, pf_config<Scalar, NX, NU, NY>&& config, sampling_factors&& factors, Resampler&& resampler, Rng&& rng,
             Likelihood&& likelihood)
@@ -86,10 +90,12 @@ protected:
         , m_extraction{config.extraction}
         , m_weight_mode{config.weights}
         , m_health{pf_health::ok}
+        , m_resampled{false}
         , m_previous_particles{}
         , m_log_weights{}
         , m_linear_weights{}
         , m_staged_weights{}
+        , m_posterior_weights{}
     {
         initialize_particles(config.x0, factors.prior);
     }
@@ -157,6 +163,7 @@ protected:
 
     void propagate_particles(const input_vector_t& u)
     {
+        m_resampled = false;
         for(std::size_t i = 0; i < NP; ++i)
         {
             m_particles[i] = m_dynamics(m_particles[i], u);

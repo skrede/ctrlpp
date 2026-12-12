@@ -101,6 +101,7 @@ run in this order and the first failure is returned:
 | `non_positive_numerical_eps` | `numerical_eps` is not finite or not positive |
 | `invalid_path_penalty` | `nmhe` only |
 | `non_finite_path_constraint` | `nmhe` only |
+| `solver_setup_failed` | `nmhe` only |
 
 The window length `N` is a template parameter on both the class and `mhe_config`, so `N == 0` fails at compile time.
 Callers must branch on the returned `expected` before moving out the estimator.
@@ -346,11 +347,33 @@ the window estimate is `5.67` on the first solve and `4.34` after 40 steps, whil
 
 ### The solver cannot be configured
 
-`mhe` default-constructs its `Solver` and offers no way to pass a configured instance, so the backend runs at its
-default settings; `osqp_solver`, for example, runs with polishing and the refine on, and with two Ruiz scaling
-iterations where OSQP's own default is ten (see
-[Why scaling defaults to 2](osqp-solver.md#why-scaling-defaults-to-2)). Other settings take a wrapper type, named as
-`Solver`, whose default constructor builds the backend with them and whose `setup` and `solve` forward to it. With the
+`mhe` builds its own `Solver` and offers no way to pass a configured instance. Most backends run at their default
+settings. `osqp_solver` is the exception for a window without slacks, which is one with no state bounds or with
+`soft_constraints = false`: that window is solved at `eps_abs = eps_rel = 1e-6`, against the `1e-3` a controller's
+`osqp_solver` defaults to, since the window's solution is the estimate itself. A softened window keeps `1e-3`.
+
+Measured on a double integrator with `Q = 0.01 I` and `R = 0.1`, against the Kalman estimate or a `1e-9` solve:
+
+- Hard state bounds at `1e3` that never become active: `1e-3` left the estimate up to 0.69 posterior standard
+  deviations from the optimum, because OSQP stopped at its first termination check and the polish found no active set
+  to correct; `1e-6` left 4.5e-5, at 74 iterations per window solve against 25.
+- Hard bounds that become active: the mean error fell from 2.4e-3 to 1.2e-6, and the bound held to 4e-16 where `1e-3`
+  exceeded it by 7.6e-5, at 77 iterations against 26 (N = 10) and 96 against 33 (N = 40).
+- No bounds: 26 iterations against 25.
+- Softened bounds, the default when `x_min` or `x_max` is set: `1e-6` gained nothing measurable, took 4.6 to 7 times
+  the iterations (391 against 71 per solve with inactive bounds at N = 10), and fell back to the EKF on updates that
+  `1e-3` solved (2 of 290 there, and 36 of 590 with the true state driven far past the bound). This is why a softened
+  window keeps `1e-3`.
+
+The tighter tolerance also decides a badly conditioned window: with process variances ten decades apart, OSQP stopped
+at its 4000-iteration cap and the `1e-3` solve was accepted as `solved_inaccurate`, with a velocity under half the
+optimum's; at `1e-6` the cap is reached short of the tolerance and the step falls back to the EKF, whose estimate is
+the optimum there. The rest of `osqp_options` keeps its defaults: polishing and the refine on, and two Ruiz scaling
+iterations where OSQP's own default is ten (see [Why scaling defaults to 2](osqp-solver.md#why-scaling-defaults-to-2)).
+
+Other settings take a wrapper type, named as `Solver`, whose default constructor builds the backend with them and
+whose `setup` and `solve` forward to it. Such a wrapper is not `osqp_solver`, so it gets OSQP's `1e-3` whether or not
+the window is softened, unless it sets `eps_abs` and `eps_rel` itself. With the
 OSQP 1.0.0 library, a polish that finds no active set prints
 `Polishing not needed - no active set detected at optimal point` to standard output even though `verbose` is off, once
 per window solve; the usage example above prints it.

@@ -2,7 +2,7 @@
 
 > **Requires OSQP.** Enable with `-DCTRLPP_BUILD_OSQP=ON` when configuring CMake.
 
-OSQP-based QP solver backend for linear MPC and MHE. Satisfies the `qp_solver` concept and can be named as the `Solver` template parameter of `mpc` and `mhe`; a configured instance is passed to `mpc`'s `create`, while `mhe` default-constructs its solver. Wraps the OSQP C library with RAII lifetime management, warm-starting from the vectors a caller supplies, and configurable tolerances. The type is move-only.
+OSQP-based QP solver backend for linear MPC and MHE. Satisfies the `qp_solver` concept and can be named as the `Solver` template parameter of `mpc` and `mhe`; a configured instance is passed to `mpc`'s `create`, while `mhe` builds its own, at `eps_abs = eps_rel = 1e-6` for a window without slacks (see [mhe](mhe.md#the-solver-cannot-be-configured)). Wraps the OSQP C library with RAII lifetime management, warm-starting from the vectors a caller supplies, and configurable tolerances. The type is move-only.
 
 ## Header
 
@@ -53,7 +53,7 @@ explicit osqp_solver(double eps_abs,
                      bool polishing = true);
 ```
 
-The positional form sets the first six fields of `osqp_options` and leaves `refine`, `refine_eps_rel` and `scaling` at their defaults; it keeps source compatibility with the earlier six-parameter constructor.
+The positional form sets the first six fields of `osqp_options` and leaves `refine`, `refine_eps_rel`, `scaling` and `check_termination` at their defaults; it keeps source compatibility with the earlier six-parameter constructor.
 
 ### osqp_options
 
@@ -70,10 +70,13 @@ struct osqp_options {
     bool refine{true};
     double refine_eps_rel{1e-6};
     std::int32_t scaling{2};
+    std::int32_t check_termination{25};
 };
 ```
 
 The tolerances and the iteration budget are OSQP's own defaults; `polishing` defaults to on here, where OSQP ships it off, and `scaling` defaults to 2, where OSQP's own default is 10 (see [Why scaling defaults to 2](#why-scaling-defaults-to-2)). `refine` and `refine_eps_rel` are not OSQP settings.
+
+Polishing adds a solve on the active set after ADMM stops, which costs time but no ADMM iterations. Over 60 closed-loop steps of a horizon-20 double integrator, both settings took the same 1550 iterations, and polishing roughly doubled the wall time. Turn it off, or use `qp_preset::speed`, to compare against an OSQP wrapper run at OSQP's defaults.
 
 | Field | Default | Description |
 |-----------|---------|-------------|
@@ -81,11 +84,12 @@ The tolerances and the iteration budget are OSQP's own defaults; `polishing` def
 | `eps_rel` | `1e-3` | Relative convergence tolerance |
 | `max_iter` | `4000` | Maximum ADMM iterations. Valid range `[1, 2147483647]`; `setup` refuses 0 or a negative value with `osqp_setup_error::setup_failed` |
 | `verbose` | `false` | Print solver progress |
-| `warm_starting` | `true` | Enable primal/dual warm-starting |
+| `warm_starting` | `true` | Enable primal/dual warm-starting. With `false`, every solve starts from zero and the warm start a `qp_update` carries is ignored, so `mpc` solves each step cold |
 | `polishing` | `true` | Enable solution polishing |
 | `refine` | `true` | Re-solve a solve whose polish failed; see [Refining a solve whose polish failed](#refining-a-solve-whose-polish-failed) |
 | `refine_eps_rel` | `1e-6` | Relative tolerance of that re-solve, which runs at `refine_eps_rel` and only when it is below `eps_rel`; at an `eps_rel` at or below it, the first solve is returned unrefined. Must be finite and nonnegative, and nonzero when `eps_abs` is zero, or `setup` refuses it with `osqp_setup_error::setup_failed`, whether `refine` is on or off |
 | `scaling` | `2` | Number of Ruiz equilibration iterations OSQP runs at setup; 0 switches equilibration off. Must be nonnegative; OSQP's own settings check refuses a negative count at setup, reported as `osqp_setup_error::setup_failed` |
+| `check_termination` | `25` | Interval, in ADMM iterations, of OSQP's stopping test, OSQP's own default; 0 switches the test off, so every solve runs `max_iter` iterations. A solve takes a multiple of this interval, so a warm-started solve that has converged after a few iterations still runs 25; a smaller interval ends it sooner at the cost of evaluating the test more often. OSQP also sets its automatic rho-update interval to a multiple of this one, so the interval changes when rho adapts too. Must be nonnegative; OSQP's settings check refuses a negative interval at setup, reported as `osqp_setup_error::setup_failed` |
 
 ### Why scaling defaults to 2
 

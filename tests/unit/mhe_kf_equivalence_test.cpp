@@ -30,9 +30,12 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <cmath>
 #include <limits>
 #include <random>
 #include <cstddef>
+#include <cstdint>
+#include <algorithm>
 
 using namespace ctrlpp;
 using Catch::Matchers::WithinAbs;
@@ -73,15 +76,9 @@ struct linear_dynamics
 
 struct position_measurement
 {
-    auto operator()(const Vector<double, NX>& x) const -> Vector<double, NY>
-    {
-        return (Vector<double, NY>() << x(0)).finished();
-    }
+    auto operator()(const Vector<double, NX>& x) const -> Vector<double, NY> { return (Vector<double, NY>() << x(0)).finished(); }
 
-    auto jacobian(const Vector<double, NX>& /*x*/) const -> Matrix<double, NY, NX>
-    {
-        return (Matrix<double, NY, NX>() << 1.0, 0.0).finished();
-    }
+    auto jacobian(const Vector<double, NX>& /*x*/) const -> Matrix<double, NY, NX> { return (Matrix<double, NY, NX>() << 1.0, 0.0).finished(); }
 };
 
 // Convergence tolerance the moving-horizon QP is solved to. The equivalence is
@@ -167,4 +164,81 @@ TEST_CASE("unconstrained linear MHE matches Kalman filter at the window end", "[
 
     REQUIRE_THAT(estimator.state()(0), WithinAbs(reference.state()(0), tol));
     REQUIRE_THAT(estimator.state()(1), WithinAbs(reference.state()(1), tol));
+}
+
+TEST_CASE("hard-bounded linear MHE on the default osqp_solver stays at the Kalman estimate while no bound is active", "[mhe][kalman][osqp]")
+{
+    using default_mhe = mhe<double, NX, NU, NY, N, osqp_solver, linear_dynamics, position_measurement>;
+    mhe_config<double, NX, NU, NY, N> mhe_cfg;
+    mhe_cfg.Q = Matrix<double, NX, NX>::Identity() * 0.01;
+    mhe_cfg.R = Matrix<double, NY, NY>::Identity() * 0.1;
+    mhe_cfg.P0 = Matrix<double, NX, NX>::Identity() * 10.0;
+    mhe_cfg.x_min = Vector<double, NX>::Constant(-1e3);
+    mhe_cfg.x_max = Vector<double, NX>::Constant(1e3);
+    mhe_cfg.soft_constraints = false;
+    auto estimator = ctrlpp::test::constructed(default_mhe::create(linear_dynamics{}, position_measurement{}, mhe_cfg));
+
+    discrete_state_space<double, NX, NU, NY> sys;
+    sys.A << 1.0, dt, 0.0, 1.0;
+    sys.B << 0.5 * dt * dt, dt;
+    sys.C << 1.0, 0.0;
+    sys.D = Matrix<double, NY, NU>::Zero();
+    auto reference = ctrlpp::test::constructed(kalman_filter<double, NX, NU, NY>::create(sys, kalman_config<double, NX, NU, NY>{.Q = mhe_cfg.Q, .R = mhe_cfg.R, .P0 = mhe_cfg.P0}));
+
+    Vector<double, NX> x_true{0.0, 1.0};
+    std::mt19937 gen(42);
+    std::normal_distribution<double> noise(0.0, std::sqrt(0.1));
+    double worst = 0.0;
+    for(std::size_t i = 0; i < 100; ++i)
+    {
+        const Vector<double, NU> u{std::sin(0.3 * static_cast<double>(i))};
+        x_true = linear_dynamics{}(x_true, u);
+        const Vector<double, NY> z{x_true(0) + noise(gen)};
+        estimator.predict(u);
+        REQUIRE(estimator.update(z).has_value());
+        reference.predict(u);
+        REQUIRE(reference.update(z).has_value());
+        if(estimator.is_initialized())
+            worst = std::max(worst, std::abs(estimator.state()(0) - reference.state()(0)) / std::sqrt(reference.covariance()(0, 0)));
+    }
+
+    // In posterior standard deviations; OSQP's controller default of 1e-3 leaves this near 0.7.
+    CHECK(worst < 1e-3);
+}
+
+TEST_CASE("soft-bounded linear MHE on the default osqp_solver keeps OSQP's own tolerance", "[mhe][kalman][osqp][soft]")
+{
+    constexpr std::size_t window = 10;
+    using soft_mhe = mhe<double, NX, NU, NY, window, osqp_solver, linear_dynamics, position_measurement>;
+    mhe_config<double, NX, NU, NY, window> mhe_cfg;
+    mhe_cfg.Q = Matrix<double, NX, NX>::Identity() * 0.01;
+    mhe_cfg.R = Matrix<double, NY, NY>::Identity() * 0.1;
+    mhe_cfg.P0 = Matrix<double, NX, NX>::Identity() * 10.0;
+    mhe_cfg.x_min = Vector<double, NX>::Constant(-1e3);
+    mhe_cfg.x_max = Vector<double, NX>::Constant(1e3);
+    auto estimator = ctrlpp::test::constructed(soft_mhe::create(linear_dynamics{}, position_measurement{}, mhe_cfg));
+
+    Vector<double, NX> x_true{0.0, 1.0};
+    std::mt19937 gen(42);
+    std::normal_distribution<double> noise(0.0, std::sqrt(0.1));
+    std::int32_t fallbacks = 0;
+    std::int64_t iterations = 0;
+    std::int32_t solves = 0;
+    for(std::size_t i = 0; i < 300; ++i)
+    {
+        const Vector<double, NU> u{std::sin(0.3 * static_cast<double>(i))};
+        x_true = linear_dynamics{}(x_true, u);
+        estimator.predict(u);
+        REQUIRE(estimator.update(Vector<double, NY>{x_true(0) + noise(gen)}).has_value());
+        if(!estimator.is_initialized())
+            continue;
+        ++solves;
+        fallbacks += estimator.diagnostics().used_ekf_fallback ? 1 : 0;
+        iterations += estimator.diagnostics().iterations;
+    }
+
+    // At the 1e-6 an unsoftened window gets, this record took 391 iterations per solve and fell back twice; at 1e-3,
+    // 71 and never.
+    CHECK(fallbacks == 0);
+    CHECK(static_cast<double>(iterations) / solves < 150.0);
 }

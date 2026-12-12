@@ -118,7 +118,7 @@ MPC naturally incorporates [1, Sec. 11.1, pp. 211--212]:
 Hard state constraints can render the QP infeasible if the dynamics cannot
 satisfy them from the current state. Soft constraints add slack variables
 with penalty weights to maintain feasibility
-[1, Sec. 12.6, Eqs. (12.46)--(12.47), p. 265]. ctrlpp's `mpc` adds two
+[1, Sec. 12.6, Eqs. (12.46)--(12.47), p. 266]. ctrlpp's `mpc` adds two
 nonnegative slacks $s_i^{+}$ and $s_i^{-}$ per state and stage
 $i = 1, \ldots, N$ and penalizes them with a linear and a quadratic term:
 

@@ -50,7 +50,9 @@ struct pf_config
     Vector<Scalar, NX> x0{Vector<Scalar, NX>::Zero()};
     Matrix<Scalar, NX, NX> P0{Matrix<Scalar, NX, NX>::Identity()};
     Scalar ess_threshold{Scalar{-1}};
-    Scalar roughening_scale{static_cast<Scalar>(0.2)};
+    // Off by default, as in Gordon et al. 1993, Sec. 4.2, p. 112, who add it for a prior the likelihood barely overlaps;
+    // otherwise the process noise diversifies the set, and roughening only inflates the reported covariance.
+    Scalar roughening_scale{Scalar{0}};
     extraction_method extraction{extraction_method::weighted_mean};
     weight_representation weights{weight_representation::log};
 };

@@ -73,8 +73,7 @@ constexpr double dt = 0.1;
 
 using linear_controller = ctrlpp::mpc<double, NX, NU, ctrlpp_test::stub_qp_solver<double>>;
 
-auto double_integrator = [](const Eigen::Vector2d& x, const Eigen::Matrix<double, 1, 1>& u) -> Eigen::Vector2d
-{ return Eigen::Vector2d{x(0) + dt * x(1), x(1) + dt * u(0)}; };
+auto double_integrator = [](const Eigen::Vector2d& x, const Eigen::Matrix<double, 1, 1>& u) -> Eigen::Vector2d { return Eigen::Vector2d{x(0) + dt * x(1), x(1) + dt * u(0)}; };
 
 using nonlinear_controller = ctrlpp::nmpc_dynamic<double, NX, NU, ctrlpp_test::stub_nlp_solver<double>, decltype(double_integrator)>;
 
@@ -208,13 +207,11 @@ struct fallback_parting
         const Eigen::Vector2d K = P_prior.col(0) / S;
         const Eigen::Vector2d K_parting = (covariance.col(0) + K.cwiseAbs() * covariance(0, 0)) / S + 2.0 * eps * K.cwiseAbs();
         const double innovation_parting = state(0) + eps * std::abs(innovation);
-        state = (state + K_parting * std::abs(innovation) + K.cwiseAbs() * innovation_parting
-                 + 3.0 * eps * (x_prior.cwiseAbs() + K.cwiseAbs() * std::abs(innovation))).eval();
+        state = (state + K_parting * std::abs(innovation) + K.cwiseAbs() * innovation_parting + 3.0 * eps * (x_prior.cwiseAbs() + K.cwiseAbs() * std::abs(innovation))).eval();
         Eigen::Matrix2d IKH = Eigen::Matrix2d::Identity();
         IKH.col(0) -= K;
         const Eigen::Matrix2d A = IKH.cwiseAbs();
-        covariance = (A * covariance * A.transpose()
-                      + 7.0 * eps * (A * P_prior.cwiseAbs() * A.transpose() + r * K.cwiseAbs() * K.cwiseAbs().transpose())).eval();
+        covariance = (A * covariance * A.transpose() + 7.0 * eps * (A * P_prior.cwiseAbs() * A.transpose() + r * K.cwiseAbs() * K.cwiseAbs().transpose())).eval();
     }
 };
 
@@ -232,32 +229,15 @@ using linear_estimator = ctrlpp::mhe<double, NX, NU, NY, window, ctrlpp_test::st
 template <ctrlpp_test::report_lengths Reported>
 using nonlinear_estimator = ctrlpp::nmhe<double, NX, NU, NY, window, ctrlpp_test::stub_nlp_solver<double, Reported>, window_dynamics, window_measurement>;
 
-using constrained_nonlinear_estimator =
-    ctrlpp::nmhe<double, NX, NU, NY, window,
-                 ctrlpp_test::stub_nlp_solver<double>,
-                 window_dynamics,
-                 window_measurement,
-                 1>;
+using constrained_nonlinear_estimator = ctrlpp::nmhe<double, NX, NU, NY, window, ctrlpp_test::stub_nlp_solver<double>, window_dynamics, window_measurement, 1>;
 
 template <ctrlpp_test::report_values Values, ctrlpp::solve_status Status>
 using nonfinite_linear_estimator =
-    ctrlpp::mhe<double, NX, NU, NY, window,
-                ctrlpp_test::stub_qp_solver<double,
-                                            ctrlpp_test::report_lengths::conforming,
-                                            Values,
-                                            Status>,
-                window_dynamics,
-                window_measurement>;
+        ctrlpp::mhe<double, NX, NU, NY, window, ctrlpp_test::stub_qp_solver<double, ctrlpp_test::report_lengths::conforming, Values, Status>, window_dynamics, window_measurement>;
 
 template <ctrlpp_test::report_values Values, ctrlpp::solve_status Status>
 using nonfinite_nonlinear_estimator =
-    ctrlpp::nmhe<double, NX, NU, NY, window,
-                 ctrlpp_test::stub_nlp_solver<double,
-                                              ctrlpp_test::report_lengths::conforming,
-                                              Values,
-                                              Status>,
-                 window_dynamics,
-                 window_measurement>;
+        ctrlpp::nmhe<double, NX, NU, NY, window, ctrlpp_test::stub_nlp_solver<double, ctrlpp_test::report_lengths::conforming, Values, Status>, window_dynamics, window_measurement>;
 
 // Fill the window and then take one more step, so the estimator leaves its
 // warm-up branch (which reports the embedded filter's estimate directly) and
@@ -275,30 +255,22 @@ void drive_past_warmup(Estimator& estimator)
 template <ctrlpp_test::report_values Values, ctrlpp::solve_status Status>
 void require_linear_estimator_rejects_nonfinite_result()
 {
-    auto estimator = ctrlpp::test::constructed(
-        nonfinite_linear_estimator<Values, Status>::create(
-            window_dynamics{},
-            window_measurement{},
-            ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
+    auto estimator =
+            ctrlpp::test::constructed(nonfinite_linear_estimator<Values, Status>::create(window_dynamics{}, window_measurement{}, ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
     drive_past_warmup(estimator);
     REQUIRE(estimator.diagnostics().used_ekf_fallback);
-    REQUIRE(estimator.diagnostics().status
-            == ctrlpp::solve_status::invalid_backend_result);
+    REQUIRE(estimator.diagnostics().status == ctrlpp::solve_status::invalid_backend_result);
     REQUIRE(estimator.state().allFinite());
 }
 
 template <ctrlpp_test::report_values Values, ctrlpp::solve_status Status>
 void require_nonlinear_estimator_rejects_nonfinite_result()
 {
-    auto estimator = ctrlpp::test::constructed(
-        nonfinite_nonlinear_estimator<Values, Status>::create(
-            window_dynamics{},
-            window_measurement{},
-            ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
+    auto estimator =
+            ctrlpp::test::constructed(nonfinite_nonlinear_estimator<Values, Status>::create(window_dynamics{}, window_measurement{}, ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
     drive_past_warmup(estimator);
     REQUIRE(estimator.diagnostics().used_ekf_fallback);
-    REQUIRE(estimator.diagnostics().status
-            == ctrlpp::solve_status::invalid_backend_result);
+    REQUIRE(estimator.diagnostics().status == ctrlpp::solve_status::invalid_backend_result);
     REQUIRE(estimator.state().allFinite());
 }
 
@@ -306,17 +278,13 @@ template <typename Estimator>
 void require_refused_measurement_refills_window(Estimator& estimator)
 {
     auto reference = ctrlpp::test::constructed(
-        ctrlpp::ekf<double, NX, NU, NY,
-                    window_dynamics,
-                    window_measurement>::create(
-            window_dynamics{},
-            window_measurement{},
-            ctrlpp::ekf_config<double, NX, NU, NY>{}));
+            ctrlpp::ekf<double, NX, NU, NY, window_dynamics, window_measurement>::create(window_dynamics{}, window_measurement{}, ctrlpp::ekf_config<double, NX, NU, NY>{}));
 
     const ctrlpp::ekf_config<double, NX, NU, NY> noise{};
     const double r = noise.R(0, 0);
     fallback_parting parting;
-    auto predict_both = [&](const Eigen::Matrix<double, 1, 1>& input) {
+    auto predict_both = [&](const Eigen::Matrix<double, 1, 1>& input)
+    {
         const Eigen::Vector2d x = reference.state();
         const Eigen::Matrix2d P = reference.covariance();
         estimator.predict(input);
@@ -325,10 +293,10 @@ void require_refused_measurement_refills_window(Estimator& estimator)
     };
 
     Eigen::Vector2d true_state = Eigen::Vector2d::Zero();
-    auto advance = [&](std::size_t step) {
+    auto advance = [&](std::size_t step)
+    {
         Eigen::Matrix<double, 1, 1> input;
-        auto const magnitude =
-            static_cast<double>((step + 1) * (step + 1));
+        auto const magnitude = static_cast<double>((step + 1) * (step + 1));
         input << ((step % 2 == 0) ? magnitude : -magnitude);
         true_state = window_dynamics{}(true_state, input);
         Eigen::Matrix<double, 1, 1> measurement;
@@ -351,9 +319,7 @@ void require_refused_measurement_refills_window(Estimator& estimator)
     true_state = window_dynamics{}(true_state, refused_input);
     predict_both(refused_input);
 
-    auto bad_measurement =
-        Eigen::Matrix<double, 1, 1>::Constant(
-            std::numeric_limits<double>::quiet_NaN());
+    auto bad_measurement = Eigen::Matrix<double, 1, 1>::Constant(std::numeric_limits<double>::quiet_NaN());
     REQUIRE_FALSE(estimator.update(bad_measurement).has_value());
     REQUIRE_FALSE(reference.update(bad_measurement).has_value());
     REQUIRE_FALSE(estimator.is_initialized());
@@ -374,13 +340,10 @@ void require_refused_measurement_refills_window(Estimator& estimator)
 }
 
 template <typename Result>
-void require_moving_horizon_configuration_error(
-    const Result& result,
-    ctrlpp::moving_horizon_configuration_error expected)
+void require_moving_horizon_configuration_error(const Result& result, ctrlpp::moving_horizon_configuration_error expected)
 {
     REQUIRE_FALSE(result.has_value());
-    auto const* error =
-        std::get_if<ctrlpp::moving_horizon_configuration_error>(&result.error());
+    auto const* error = std::get_if<ctrlpp::moving_horizon_configuration_error>(&result.error());
     REQUIRE(error != nullptr);
     REQUIRE(*error == expected);
 }
@@ -396,68 +359,45 @@ void require_construction_error(const Result& result, Alternative expected)
 
 }
 
-TEST_CASE("Refused moving-horizon measurements invalidate and refill the window",
-          "[mhe][nmhe][window][hardening]")
+TEST_CASE("Refused moving-horizon measurements invalidate and refill the window", "[mhe][nmhe][window][hardening]")
 {
     SECTION("linear estimator")
     {
         auto estimator = ctrlpp::test::constructed(
-            linear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-                window_dynamics{},
-                window_measurement{},
-                ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
+                linear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
         require_refused_measurement_refills_window(estimator);
     }
 
     SECTION("nonlinear estimator")
     {
         auto estimator = ctrlpp::test::constructed(
-            nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-                window_dynamics{},
-                window_measurement{},
-                ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
+                nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
         require_refused_measurement_refills_window(estimator);
     }
 }
 
-TEST_CASE("Moving-horizon factories reject singular formulation weights",
-          "[mhe][nmhe][configuration][hardening]")
+TEST_CASE("Moving-horizon factories reject singular formulation weights", "[mhe][nmhe][configuration][hardening]")
 {
-    auto require_both = [](auto configure,
-                           ctrlpp::moving_horizon_configuration_error error) {
+    auto require_both = [](auto configure, ctrlpp::moving_horizon_configuration_error error)
+    {
         ctrlpp::mhe_config<double, NX, NU, NY, window> linear;
         configure(linear);
-        require_moving_horizon_configuration_error(
-            linear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-                window_dynamics{}, window_measurement{}, linear),
-            error);
+        require_moving_horizon_configuration_error(linear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, linear), error);
 
         ctrlpp::nmhe_config<double, NX, NU, NY, window> nonlinear;
         configure(nonlinear);
-        require_moving_horizon_configuration_error(
-            nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-                window_dynamics{}, window_measurement{}, nonlinear),
-            error);
+        require_moving_horizon_configuration_error(nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, nonlinear), error);
     };
 
-    require_both(
-        [](auto& config) { config.Q.setZero(); },
-        ctrlpp::moving_horizon_configuration_error::
-            non_invertible_process_noise);
-    require_both(
-        [](auto& config) { config.R.setZero(); },
-        ctrlpp::moving_horizon_configuration_error::
-            non_invertible_measurement_noise);
-    require_both(
-        [](auto& config) { config.P0.setZero(); },
-        ctrlpp::moving_horizon_configuration_error::
-            non_invertible_initial_covariance);
+    require_both([](auto& config) { config.Q.setZero(); }, ctrlpp::moving_horizon_configuration_error::non_invertible_process_noise);
+    require_both([](auto& config) { config.R.setZero(); }, ctrlpp::moving_horizon_configuration_error::non_invertible_measurement_noise);
+    require_both([](auto& config) { config.P0.setZero(); }, ctrlpp::moving_horizon_configuration_error::non_invertible_initial_covariance);
 }
 
-TEST_CASE("Moving-horizon factories preserve embedded-filter configuration errors",
-          "[mhe][nmhe][configuration][hardening]")
+TEST_CASE("Moving-horizon factories preserve embedded-filter configuration errors", "[mhe][nmhe][configuration][hardening]")
 {
-    auto require_filter_error = [](const auto& result) {
+    auto require_filter_error = [](const auto& result)
+    {
         REQUIRE_FALSE(result.has_value());
         auto const* error = std::get_if<ctrlpp::filter_error>(&result.error());
         REQUIRE(error != nullptr);
@@ -466,21 +406,17 @@ TEST_CASE("Moving-horizon factories preserve embedded-filter configuration error
 
     ctrlpp::mhe_config<double, NX, NU, NY, window> linear;
     linear.Q(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    require_filter_error(
-        linear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-            window_dynamics{}, window_measurement{}, linear));
+    require_filter_error(linear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, linear));
 
     ctrlpp::nmhe_config<double, NX, NU, NY, window> nonlinear;
     nonlinear.Q(0, 0) = std::numeric_limits<double>::quiet_NaN();
-    require_filter_error(
-        nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-            window_dynamics{}, window_measurement{}, nonlinear));
+    require_filter_error(nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, nonlinear));
 }
 
-TEST_CASE("Moving-horizon factories report an indefinite process noise as the embedded filter's error",
-          "[mhe][nmhe][configuration][hardening]")
+TEST_CASE("Moving-horizon factories report an indefinite process noise as the embedded filter's error", "[mhe][nmhe][configuration][hardening]")
 {
-    auto require_indefinite = [](const auto& result) {
+    auto require_indefinite = [](const auto& result)
+    {
         REQUIRE_FALSE(result.has_value());
         auto const* error = std::get_if<ctrlpp::filter_error>(&result.error());
         REQUIRE(error != nullptr);
@@ -489,21 +425,17 @@ TEST_CASE("Moving-horizon factories report an indefinite process noise as the em
 
     ctrlpp::mhe_config<double, NX, NU, NY, window> linear;
     linear.Q = Eigen::Vector2d{1.0, -1.0}.asDiagonal();
-    require_indefinite(
-        linear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-            window_dynamics{}, window_measurement{}, linear));
+    require_indefinite(linear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, linear));
 
     ctrlpp::nmhe_config<double, NX, NU, NY, window> nonlinear;
     nonlinear.Q = Eigen::Vector2d{1.0, -1.0}.asDiagonal();
-    require_indefinite(
-        nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-            window_dynamics{}, window_measurement{}, nonlinear));
+    require_indefinite(nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, nonlinear));
 }
 
-TEST_CASE("Moving-horizon factories report a structurally asymmetric process noise as the embedded filter's error",
-          "[mhe][nmhe][configuration][hardening]")
+TEST_CASE("Moving-horizon factories report a structurally asymmetric process noise as the embedded filter's error", "[mhe][nmhe][configuration][hardening]")
 {
-    auto require_asymmetric = [](const auto& result) {
+    auto require_asymmetric = [](const auto& result)
+    {
         REQUIRE_FALSE(result.has_value());
         auto const* error = std::get_if<ctrlpp::filter_error>(&result.error());
         REQUIRE(error != nullptr);
@@ -512,124 +444,84 @@ TEST_CASE("Moving-horizon factories report a structurally asymmetric process noi
 
     ctrlpp::mhe_config<double, NX, NU, NY, window> linear;
     linear.Q << 1.0, 0.5, 0.4, 1.0;
-    require_asymmetric(
-        linear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-            window_dynamics{}, window_measurement{}, linear));
+    require_asymmetric(linear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, linear));
 
     ctrlpp::nmhe_config<double, NX, NU, NY, window> nonlinear;
     nonlinear.Q << 1.0, 0.5, 0.4, 1.0;
-    require_asymmetric(
-        nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-            window_dynamics{}, window_measurement{}, nonlinear));
+    require_asymmetric(nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, nonlinear));
 }
 
-TEST_CASE("Moving-horizon factories validate every common formulation option",
-          "[mhe][nmhe][configuration][hardening]")
+TEST_CASE("Moving-horizon factories validate every common formulation option", "[mhe][nmhe][configuration][hardening]")
 {
-    auto require_both = [](auto configure,
-                           ctrlpp::moving_horizon_configuration_error error) {
+    auto require_both = [](auto configure, ctrlpp::moving_horizon_configuration_error error)
+    {
         ctrlpp::mhe_config<double, NX, NU, NY, window> linear;
         configure(linear);
-        require_moving_horizon_configuration_error(
-            linear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-                window_dynamics{}, window_measurement{}, linear),
-            error);
+        require_moving_horizon_configuration_error(linear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, linear), error);
 
         ctrlpp::nmhe_config<double, NX, NU, NY, window> nonlinear;
         configure(nonlinear);
-        require_moving_horizon_configuration_error(
-            nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(
-                window_dynamics{}, window_measurement{}, nonlinear),
-            error);
+        require_moving_horizon_configuration_error(nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, nonlinear), error);
     };
 
     auto const infinity = std::numeric_limits<double>::infinity();
     auto const nan = std::numeric_limits<double>::quiet_NaN();
 
+    require_both([](auto& config) { config.arrival_cost_weight = 0.0; }, ctrlpp::moving_horizon_configuration_error::non_positive_arrival_cost_weight);
+    require_both([infinity](auto& config) { config.arrival_cost_weight = infinity; }, ctrlpp::moving_horizon_configuration_error::non_positive_arrival_cost_weight);
     require_both(
-        [](auto& config) { config.arrival_cost_weight = 0.0; },
-        ctrlpp::moving_horizon_configuration_error::
-            non_positive_arrival_cost_weight);
+            [infinity](auto& config)
+            {
+                config.x_min = config.x0;
+                config.x_min->setConstant(infinity);
+            },
+            ctrlpp::moving_horizon_configuration_error::invalid_state_bounds);
     require_both(
-        [infinity](auto& config) {
-            config.arrival_cost_weight = infinity;
-        },
-        ctrlpp::moving_horizon_configuration_error::
-            non_positive_arrival_cost_weight);
+            [](auto& config)
+            {
+                config.x_min = config.x0;
+                config.x_max = config.x0;
+                (*config.x_min)(0) = 1.0;
+                (*config.x_max)(0) = -1.0;
+            },
+            ctrlpp::moving_horizon_configuration_error::invalid_state_bounds);
     require_both(
-        [infinity](auto& config) {
-            config.x_min = config.x0;
-            config.x_min->setConstant(infinity);
-        },
-        ctrlpp::moving_horizon_configuration_error::invalid_state_bounds);
+            [](auto& config)
+            {
+                config.residual_bound = config.R.col(0);
+                config.residual_bound->setConstant(-1.0);
+            },
+            ctrlpp::moving_horizon_configuration_error::invalid_residual_bound);
     require_both(
-        [](auto& config) {
-            config.x_min = config.x0;
-            config.x_max = config.x0;
-            (*config.x_min)(0) = 1.0;
-            (*config.x_max)(0) = -1.0;
-        },
-        ctrlpp::moving_horizon_configuration_error::invalid_state_bounds);
-    require_both(
-        [](auto& config) {
-            config.residual_bound = config.R.col(0);
-            config.residual_bound->setConstant(-1.0);
-        },
-        ctrlpp::moving_horizon_configuration_error::invalid_residual_bound);
-    require_both(
-        [infinity](auto& config) {
-            config.residual_bound = config.R.col(0);
-            config.residual_bound->setConstant(infinity);
-        },
-        ctrlpp::moving_horizon_configuration_error::invalid_residual_bound);
-    require_both(
-        [](auto& config) { config.soft_penalty = 0.0; },
-        ctrlpp::moving_horizon_configuration_error::
-            non_positive_soft_penalty);
-    require_both(
-        [infinity](auto& config) { config.soft_penalty = infinity; },
-        ctrlpp::moving_horizon_configuration_error::
-            non_positive_soft_penalty);
-    require_both(
-        [](auto& config) { config.numerical_eps = 0.0; },
-        ctrlpp::moving_horizon_configuration_error::
-            non_positive_numerical_eps);
-    require_both(
-        [nan](auto& config) { config.numerical_eps = nan; },
-        ctrlpp::moving_horizon_configuration_error::
-            non_positive_numerical_eps);
+            [infinity](auto& config)
+            {
+                config.residual_bound = config.R.col(0);
+                config.residual_bound->setConstant(infinity);
+            },
+            ctrlpp::moving_horizon_configuration_error::invalid_residual_bound);
+    require_both([](auto& config) { config.soft_penalty = 0.0; }, ctrlpp::moving_horizon_configuration_error::non_positive_soft_penalty);
+    require_both([infinity](auto& config) { config.soft_penalty = infinity; }, ctrlpp::moving_horizon_configuration_error::non_positive_soft_penalty);
+    require_both([](auto& config) { config.numerical_eps = 0.0; }, ctrlpp::moving_horizon_configuration_error::non_positive_numerical_eps);
+    require_both([nan](auto& config) { config.numerical_eps = nan; }, ctrlpp::moving_horizon_configuration_error::non_positive_numerical_eps);
 }
 
-TEST_CASE("Nonlinear moving-horizon factory validates path-constraint operands",
-          "[nmhe][configuration][hardening]")
+TEST_CASE("Nonlinear moving-horizon factory validates path-constraint operands", "[nmhe][configuration][hardening]")
 {
     ctrlpp::nmhe_config<double, NX, NU, NY, window, 1> config;
-    config.path_constraint_cb = [](const Eigen::Vector2d&) {
-        return Eigen::Matrix<double, 1, 1>::Zero();
-    };
+    config.path_constraint_cb = [](const Eigen::Vector2d&) { return Eigen::Matrix<double, 1, 1>::Zero(); };
 
     config.path_penalty << 0.0;
     require_moving_horizon_configuration_error(
-        constrained_nonlinear_estimator::create(
-            window_dynamics{}, window_measurement{}, config),
-        ctrlpp::moving_horizon_configuration_error::invalid_path_penalty);
+            constrained_nonlinear_estimator::create(window_dynamics{}, window_measurement{}, config), ctrlpp::moving_horizon_configuration_error::invalid_path_penalty);
 
     config.path_penalty << std::numeric_limits<double>::infinity();
     require_moving_horizon_configuration_error(
-        constrained_nonlinear_estimator::create(
-            window_dynamics{}, window_measurement{}, config),
-        ctrlpp::moving_horizon_configuration_error::invalid_path_penalty);
+            constrained_nonlinear_estimator::create(window_dynamics{}, window_measurement{}, config), ctrlpp::moving_horizon_configuration_error::invalid_path_penalty);
 
     config.path_penalty << 1.0;
-    config.path_constraint_cb = [](const Eigen::Vector2d&) {
-        return Eigen::Matrix<double, 1, 1>::Constant(
-            std::numeric_limits<double>::quiet_NaN());
-    };
+    config.path_constraint_cb = [](const Eigen::Vector2d&) { return Eigen::Matrix<double, 1, 1>::Constant(std::numeric_limits<double>::quiet_NaN()); };
     require_moving_horizon_configuration_error(
-        constrained_nonlinear_estimator::create(
-            window_dynamics{}, window_measurement{}, config),
-        ctrlpp::moving_horizon_configuration_error::
-            non_finite_path_constraint);
+            constrained_nonlinear_estimator::create(window_dynamics{}, window_measurement{}, config), ctrlpp::moving_horizon_configuration_error::non_finite_path_constraint);
 }
 
 TEST_CASE("Linear MPC rejects a negative horizon at construction", "[mpc][horizon][hardening]")
@@ -817,7 +709,7 @@ TEST_CASE("Compile-time-horizon controller refuses a disagreeing runtime horizon
         CAPTURE(runtime_horizon);
         require_construction_error(static_controller::create(double_integrator, nonlinear_config(runtime_horizon)), ctrlpp::nlp_formulation_error::horizon_mismatch);
         require_construction_error(static_controller::create(double_integrator, nonlinear_config(runtime_horizon), ctrlpp_test::stub_nlp_solver<double>{}),
-                                             ctrlpp::nlp_formulation_error::horizon_mismatch);
+                ctrlpp::nlp_formulation_error::horizon_mismatch);
     }
 }
 
@@ -842,8 +734,7 @@ TEST_CASE("The default nmpc refuses the default configuration with a path constr
     REQUIRE(cfg.soft_constraints);
 
     require_construction_error(constrained_default_alias::create(double_integrator, cfg), ctrlpp::nlp_formulation_error::slack_not_supported);
-    require_construction_error(constrained_default_alias::create(double_integrator, cfg, ctrlpp_test::stub_nlp_solver<double>{}),
-                                         ctrlpp::nlp_formulation_error::slack_not_supported);
+    require_construction_error(constrained_default_alias::create(double_integrator, cfg, ctrlpp_test::stub_nlp_solver<double>{}), ctrlpp::nlp_formulation_error::slack_not_supported);
 }
 
 TEST_CASE("The default nmpc solves the configurations it can pose", "[nmpc][configuration][hardening]")
@@ -889,8 +780,7 @@ TEST_CASE("Compile-time-horizon nonlinear MPC checks admission, then the formula
         ctrlpp_test::stub_nlp_solver<double> refusing;
         refusing.fail_setup = true;
         require_construction_error(constrained_default_alias::create(double_integrator, cfg), ctrlpp::controller_construction_error::invalid_input_bounds);
-        require_construction_error(constrained_default_alias::create(double_integrator, cfg, std::move(refusing)),
-                                             ctrlpp::controller_construction_error::invalid_input_bounds);
+        require_construction_error(constrained_default_alias::create(double_integrator, cfg, std::move(refusing)), ctrlpp::controller_construction_error::invalid_input_bounds);
     }
 
     SECTION("a horizon mismatch is reported before the slack refusal")
@@ -903,8 +793,7 @@ TEST_CASE("Compile-time-horizon nonlinear MPC checks admission, then the formula
         cfg.horizon = shape_horizon;
         ctrlpp_test::stub_nlp_solver<double> refusing;
         refusing.fail_setup = true;
-        require_construction_error(constrained_default_alias::create(double_integrator, cfg, std::move(refusing)),
-                                             ctrlpp::nlp_formulation_error::slack_not_supported);
+        require_construction_error(constrained_default_alias::create(double_integrator, cfg, std::move(refusing)), ctrlpp::nlp_formulation_error::slack_not_supported);
     }
 }
 
@@ -968,32 +857,20 @@ TEST_CASE("Linear MPC accepts a conforming backend result unchanged", "[mpc][res
     REQUIRE(traj->second.size() == static_cast<std::size_t>(shape_horizon));
 }
 
-TEST_CASE("Linear MPC rejects non-finite results under every accepted status",
-          "[mpc][result-finiteness][hardening]")
+TEST_CASE("Linear MPC rejects non-finite results under every accepted status", "[mpc][result-finiteness][hardening]")
 {
-    for(auto const status : {ctrlpp::solve_status::optimal,
-                             ctrlpp::solve_status::solved_inaccurate,
-                             ctrlpp::solve_status::max_iterations,
-                             ctrlpp::solve_status::time_limit})
+    for(auto const status : {ctrlpp::solve_status::optimal, ctrlpp::solve_status::solved_inaccurate, ctrlpp::solve_status::max_iterations, ctrlpp::solve_status::time_limit})
     {
-        for(auto const values : {ctrlpp_test::report_values::nan,
-                                 ctrlpp_test::report_values::positive_infinity,
-                                 ctrlpp_test::report_values::negative_infinity})
+        for(auto const values : {ctrlpp_test::report_values::nan, ctrlpp_test::report_values::positive_infinity, ctrlpp_test::report_values::negative_infinity})
         {
-            auto solver = ctrlpp_test::stub_qp_solver<double>{
-                ctrlpp_test::report_lengths::conforming, values, status};
-            auto controller =
-                linear_controller::create(make_system(),
-                                          linear_config(shape_horizon),
-                                          std::move(solver));
+            auto solver = ctrlpp_test::stub_qp_solver<double>{ctrlpp_test::report_lengths::conforming, values, status};
+            auto controller = linear_controller::create(make_system(), linear_config(shape_horizon), std::move(solver));
             REQUIRE(controller.has_value());
 
             auto solved = controller->solve(Eigen::Vector2d{1.0, 0.0});
             REQUIRE_FALSE(solved.has_value());
-            REQUIRE(solved.error()
-                    == ctrlpp::solver_error::invalid_backend_result);
-            REQUIRE(controller->diagnostics().status
-                    == ctrlpp::solve_status::invalid_backend_result);
+            REQUIRE(solved.error() == ctrlpp::solver_error::invalid_backend_result);
+            REQUIRE(controller->diagnostics().status == ctrlpp::solve_status::invalid_backend_result);
             REQUIRE_FALSE(controller->trajectory().has_value());
         }
     }
@@ -1003,7 +880,8 @@ TEST_CASE("Runtime-horizon nonlinear MPC rejects a backend primal too short for 
 {
     SECTION("a primal one entry short of the problem dimension")
     {
-        auto controller = nonlinear_controller::create(double_integrator, nonlinear_config(shape_horizon), ctrlpp_test::stub_nlp_solver<double>{ctrlpp_test::report_lengths::short_primal});
+        auto controller =
+                nonlinear_controller::create(double_integrator, nonlinear_config(shape_horizon), ctrlpp_test::stub_nlp_solver<double>{ctrlpp_test::report_lengths::short_primal});
         REQUIRE(controller.has_value());
 
         auto solved = controller->solve(Eigen::Vector2d{1.0, 0.0});
@@ -1075,7 +953,8 @@ TEST_CASE("Linear moving-horizon estimator falls back when the backend primal is
     // asserted here; neither case asserts merely that the update returned.
     SECTION("a primal one entry short of the decision dimension")
     {
-        auto estimator = ctrlpp::test::constructed(linear_estimator<ctrlpp_test::report_lengths::short_primal>::create(window_dynamics{}, window_measurement{}, ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
+        auto estimator = ctrlpp::test::constructed(
+                linear_estimator<ctrlpp_test::report_lengths::short_primal>::create(window_dynamics{}, window_measurement{}, ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
         drive_past_warmup(estimator);
 
         REQUIRE(estimator.diagnostics().used_ekf_fallback);
@@ -1084,7 +963,8 @@ TEST_CASE("Linear moving-horizon estimator falls back when the backend primal is
 
     SECTION("a primal that is empty despite the reported optimal status")
     {
-        auto estimator = ctrlpp::test::constructed(linear_estimator<ctrlpp_test::report_lengths::empty>::create(window_dynamics{}, window_measurement{}, ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
+        auto estimator = ctrlpp::test::constructed(
+                linear_estimator<ctrlpp_test::report_lengths::empty>::create(window_dynamics{}, window_measurement{}, ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
         drive_past_warmup(estimator);
 
         REQUIRE(estimator.diagnostics().used_ekf_fallback);
@@ -1109,41 +989,30 @@ TEST_CASE("Linear moving-horizon estimator falls back when the backend dual is t
 
 TEST_CASE("Linear moving-horizon estimator accepts a conforming backend result unchanged", "[mhe][result-shape][hardening]")
 {
-    auto estimator = ctrlpp::test::constructed(linear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
+    auto estimator = ctrlpp::test::constructed(
+            linear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, ctrlpp::mhe_config<double, NX, NU, NY, window>{}));
     drive_past_warmup(estimator);
 
     REQUIRE(!estimator.diagnostics().used_ekf_fallback);
     REQUIRE(estimator.diagnostics().status == ctrlpp::solve_status::optimal);
 }
 
-TEST_CASE("Linear moving-horizon estimator rejects non-finite accepted results",
-          "[mhe][result-finiteness][hardening]")
+TEST_CASE("Linear moving-horizon estimator rejects non-finite accepted results", "[mhe][result-finiteness][hardening]")
 {
-    require_linear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::nan,
-        ctrlpp::solve_status::optimal>();
-    require_linear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::positive_infinity,
-        ctrlpp::solve_status::optimal>();
-    require_linear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::negative_infinity,
-        ctrlpp::solve_status::optimal>();
-    require_linear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::nan,
-        ctrlpp::solve_status::solved_inaccurate>();
-    require_linear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::positive_infinity,
-        ctrlpp::solve_status::solved_inaccurate>();
-    require_linear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::negative_infinity,
-        ctrlpp::solve_status::solved_inaccurate>();
+    require_linear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::nan, ctrlpp::solve_status::optimal>();
+    require_linear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::positive_infinity, ctrlpp::solve_status::optimal>();
+    require_linear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::negative_infinity, ctrlpp::solve_status::optimal>();
+    require_linear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::nan, ctrlpp::solve_status::solved_inaccurate>();
+    require_linear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::positive_infinity, ctrlpp::solve_status::solved_inaccurate>();
+    require_linear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::negative_infinity, ctrlpp::solve_status::solved_inaccurate>();
 }
 
 TEST_CASE("Nonlinear moving-horizon estimator falls back when the backend primal is too short", "[nmhe][result-shape][hardening]")
 {
     SECTION("a primal one entry short of the decision dimension")
     {
-        auto estimator = ctrlpp::test::constructed(nonlinear_estimator<ctrlpp_test::report_lengths::short_primal>::create(window_dynamics{}, window_measurement{}, ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
+        auto estimator = ctrlpp::test::constructed(
+                nonlinear_estimator<ctrlpp_test::report_lengths::short_primal>::create(window_dynamics{}, window_measurement{}, ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
         drive_past_warmup(estimator);
 
         REQUIRE(estimator.diagnostics().used_ekf_fallback);
@@ -1152,7 +1021,8 @@ TEST_CASE("Nonlinear moving-horizon estimator falls back when the backend primal
 
     SECTION("a primal that is empty despite the reported optimal status")
     {
-        auto estimator = ctrlpp::test::constructed(nonlinear_estimator<ctrlpp_test::report_lengths::empty>::create(window_dynamics{}, window_measurement{}, ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
+        auto estimator = ctrlpp::test::constructed(
+                nonlinear_estimator<ctrlpp_test::report_lengths::empty>::create(window_dynamics{}, window_measurement{}, ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
         drive_past_warmup(estimator);
 
         REQUIRE(estimator.diagnostics().used_ekf_fallback);
@@ -1162,34 +1032,22 @@ TEST_CASE("Nonlinear moving-horizon estimator falls back when the backend primal
 
 TEST_CASE("Nonlinear moving-horizon estimator accepts a conforming backend result unchanged", "[nmhe][result-shape][hardening]")
 {
-    auto estimator = ctrlpp::test::constructed(nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
+    auto estimator = ctrlpp::test::constructed(
+            nonlinear_estimator<ctrlpp_test::report_lengths::conforming>::create(window_dynamics{}, window_measurement{}, ctrlpp::nmhe_config<double, NX, NU, NY, window>{}));
     drive_past_warmup(estimator);
 
     REQUIRE(!estimator.diagnostics().used_ekf_fallback);
     REQUIRE(estimator.diagnostics().status == ctrlpp::solve_status::optimal);
 }
 
-TEST_CASE("Nonlinear moving-horizon estimator rejects non-finite accepted results",
-          "[nmhe][result-finiteness][hardening]")
+TEST_CASE("Nonlinear moving-horizon estimator rejects non-finite accepted results", "[nmhe][result-finiteness][hardening]")
 {
-    require_nonlinear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::nan,
-        ctrlpp::solve_status::optimal>();
-    require_nonlinear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::positive_infinity,
-        ctrlpp::solve_status::optimal>();
-    require_nonlinear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::negative_infinity,
-        ctrlpp::solve_status::optimal>();
-    require_nonlinear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::nan,
-        ctrlpp::solve_status::solved_inaccurate>();
-    require_nonlinear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::positive_infinity,
-        ctrlpp::solve_status::solved_inaccurate>();
-    require_nonlinear_estimator_rejects_nonfinite_result<
-        ctrlpp_test::report_values::negative_infinity,
-        ctrlpp::solve_status::solved_inaccurate>();
+    require_nonlinear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::nan, ctrlpp::solve_status::optimal>();
+    require_nonlinear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::positive_infinity, ctrlpp::solve_status::optimal>();
+    require_nonlinear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::negative_infinity, ctrlpp::solve_status::optimal>();
+    require_nonlinear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::nan, ctrlpp::solve_status::solved_inaccurate>();
+    require_nonlinear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::positive_infinity, ctrlpp::solve_status::solved_inaccurate>();
+    require_nonlinear_estimator_rejects_nonfinite_result<ctrlpp_test::report_values::negative_infinity, ctrlpp::solve_status::solved_inaccurate>();
 }
 
 namespace
@@ -1215,7 +1073,8 @@ struct corruption
 auto single_field_corruptions() -> std::vector<corruption>
 {
     std::vector<corruption> out;
-    for(auto const field : {ctrlpp_test::corrupted_field::primal, ctrlpp_test::corrupted_field::objective, ctrlpp_test::corrupted_field::solve_time, ctrlpp_test::corrupted_field::primal_residual})
+    for(auto const field :
+            {ctrlpp_test::corrupted_field::primal, ctrlpp_test::corrupted_field::objective, ctrlpp_test::corrupted_field::solve_time, ctrlpp_test::corrupted_field::primal_residual})
         for(auto const value : {ctrlpp_test::report_values::nan, ctrlpp_test::report_values::positive_infinity, ctrlpp_test::report_values::negative_infinity})
             out.push_back({field, value});
     out.push_back({ctrlpp_test::corrupted_field::iterations, ctrlpp_test::report_values::nan});
@@ -1705,7 +1564,14 @@ TEST_CASE("Predictive factories refuse a NaN or negative rate bound", "[mpc][nmp
     require_both_predictive(rate_bound(0.0), accepted);
     require_both_predictive(rate_bound(-0.0), accepted);
     require_both_predictive(rate_bound(denorm), accepted);
-    require_both_predictive(rate_bound(infinity), accepted);
+}
+
+// The linear controller drops an infinite side; the nonlinear rows would evaluate du - inf.
+TEST_CASE("An infinite rate bound is accepted by the linear controller and refused by the nonlinear ones", "[mpc][nmpc][configuration][hardening]")
+{
+    CHECK(linear_outcome(rate_bound(infinity)) == linear_refusal(accepted));
+    CHECK(nonlinear_outcome(rate_bound(infinity)) == construction_outcome{ctrlpp::controller_construction_error::invalid_rate_bound});
+    CHECK(nonlinear_outcome<static_nonlinear_controller>(rate_bound(infinity)) == construction_outcome{ctrlpp::controller_construction_error::invalid_rate_bound});
 }
 
 TEST_CASE("Predictive factories refuse a non-finite, structurally asymmetric or indefinite state weight", "[mpc][nmpc][configuration][hardening]")
@@ -1717,11 +1583,12 @@ TEST_CASE("Predictive factories refuse a non-finite, structurally asymmetric or 
     auto const zero_state_weight = state_weight(Eigen::Matrix2d::Zero());
     CHECK(nonlinear_outcome(zero_state_weight) == accepted);
     CHECK(nonlinear_outcome<static_nonlinear_controller>(zero_state_weight) == accepted);
-    CHECK(linear_outcome([&](auto& cfg) {
-              zero_state_weight(cfg);
-              cfg.Qf = Eigen::Matrix2d::Identity();
-          })
-          == linear_refusal(accepted));
+    CHECK(linear_outcome(
+                  [&](auto& cfg)
+                  {
+                      zero_state_weight(cfg);
+                      cfg.Qf = Eigen::Matrix2d::Identity();
+                  }) == linear_refusal(accepted));
     CHECK(linear_outcome(zero_state_weight) == riccati_refusal(ctrlpp::dare_error::non_stabilizable));
 }
 
@@ -1746,11 +1613,12 @@ TEST_CASE("Predictive factories refuse a non-finite or negative input weight", "
 TEST_CASE("A singular input weight is refused only where the Riccati solve inverts it", "[mpc][nmpc][configuration][hardening]")
 {
     CHECK(linear_outcome(input_weight(0.0)) == linear_refusal(ctrlpp::controller_construction_error::singular_input_weight));
-    CHECK(linear_outcome([](auto& cfg) {
-              input_weight(0.0)(cfg);
-              cfg.Qf = 10.0 * Eigen::Matrix2d::Identity();
-          })
-          == linear_refusal(accepted));
+    CHECK(linear_outcome(
+                  [](auto& cfg)
+                  {
+                      input_weight(0.0)(cfg);
+                      cfg.Qf = 10.0 * Eigen::Matrix2d::Identity();
+                  }) == linear_refusal(accepted));
 
     CHECK(nonlinear_outcome(input_weight(0.0)) == accepted);
     CHECK(nonlinear_outcome<static_nonlinear_controller>(input_weight(0.0)) == accepted);
@@ -1777,7 +1645,9 @@ auto nan_dynamics() -> ctrlpp::discrete_state_space<double, NX, NU, NX>
     return corrupted_system([](auto& system) { system.A(0, 1) = not_a_number; });
 }
 
-void leave_configuration(ctrlpp::mpc_config<double, NX, NU>&) {}
+void leave_configuration(ctrlpp::mpc_config<double, NX, NU>&)
+{
+}
 
 void require_plant_outcome(const ctrlpp::discrete_state_space<double, NX, NU, NX>& system, const linear_construction_outcome& expected)
 {
@@ -1821,11 +1691,12 @@ TEST_CASE("Linear MPC with Qf unset refuses a state weight admitted at its floor
 
     CHECK(nonlinear_outcome(weight) == accepted);
     CHECK(nonlinear_outcome<static_nonlinear_controller>(weight) == accepted);
-    CHECK(linear_outcome_on(plant, [&](auto& cfg) {
-              weight(cfg);
-              cfg.Qf = Eigen::Matrix2d::Identity();
-          })
-          == linear_refusal(accepted));
+    CHECK(linear_outcome_on(plant,
+                  [&](auto& cfg)
+                  {
+                      weight(cfg);
+                      cfg.Qf = Eigen::Matrix2d::Identity();
+                  }) == linear_refusal(accepted));
 
     auto const riccati = ctrlpp::dare<double, NX, NU>(plant.A, plant.B, at_floor, Eigen::Matrix<double, 1, 1>::Identity());
     REQUIRE_FALSE(riccati.has_value());
@@ -1904,11 +1775,12 @@ TEST_CASE("Linear MPC refuses an invalid slack penalty only while its soft state
 
     // The uniform penalty weighs nothing while a per-state one is set, but it is
     // still a configuration field with a valid default.
-    CHECK(linear_outcome([](ctrlpp::mpc_config<double, NX, NU>& cfg) {
-              soft_state_box(1.0, false, true)(cfg);
-              cfg.soft_penalty = not_a_number;
-          })
-          == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
+    CHECK(linear_outcome(
+                  [](ctrlpp::mpc_config<double, NX, NU>& cfg)
+                  {
+                      soft_state_box(1.0, false, true)(cfg);
+                      cfg.soft_penalty = not_a_number;
+                  }) == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
 }
 
 TEST_CASE("Linear MPC refuses an invalid linear slack weight only while its soft state constraints are active", "[mpc][configuration][hardening]")
@@ -1930,16 +1802,18 @@ TEST_CASE("Linear MPC refuses an invalid linear slack weight only while its soft
         }
     }
 
-    CHECK(linear_outcome([](ctrlpp::mpc_config<double, NX, NU>& cfg) {
-              soft_state_linear_box(1.0, false, true)(cfg);
-              cfg.soft_linear_penalty = not_a_number;
-          })
-          == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
-    CHECK(linear_outcome([](ctrlpp::mpc_config<double, NX, NU>& cfg) {
-              soft_state_linear_box(1e3, false, false)(cfg);
-              cfg.soft_penalty = 0.0;
-          })
-          == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
+    CHECK(linear_outcome(
+                  [](ctrlpp::mpc_config<double, NX, NU>& cfg)
+                  {
+                      soft_state_linear_box(1.0, false, true)(cfg);
+                      cfg.soft_linear_penalty = not_a_number;
+                  }) == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
+    CHECK(linear_outcome(
+                  [](ctrlpp::mpc_config<double, NX, NU>& cfg)
+                  {
+                      soft_state_linear_box(1e3, false, false)(cfg);
+                      cfg.soft_penalty = 0.0;
+                  }) == linear_refusal(ctrlpp::controller_construction_error::invalid_constraint_penalty));
 }
 
 namespace
@@ -2087,6 +1961,8 @@ TEST_CASE("Linear MPC refuses a terminal set it cannot pose", "[mpc][configurati
     infinite_rows(2, 1) = infinity;
     CHECK(linear_outcome(polytope(infinite_rows, box_levels())) == refused_terminal(non_finite_terminal_set));
     CHECK(linear_outcome(nan_level_box()) == refused_terminal(non_finite_terminal_set));
+    // A level of -inf is a row no state satisfies; every row's open lower side is -inf, so no backend could tell.
+    CHECK(linear_outcome(box_with_level(0, -infinity)) == refused_terminal(empty_terminal_set));
 }
 
 TEST_CASE("Linear MPC poses every terminal set it admits with no NaN bound", "[mpc][configuration][terminal_set][hardening]")
@@ -2116,15 +1992,6 @@ TEST_CASE("Linear MPC poses every terminal set it admits with no NaN bound", "[m
     REQUIRE(negative_eigenvalue_seen);
 
     require_posed_without_nan(box_with_level(0, infinity));
-
-    // Emptiness is not tested at construction: the row poses u = -inf, which the backend refuses at setup.
-    auto const empty_row = posed_problem(box_with_level(0, -infinity));
-    const Eigen::Index terminal_row = empty_row.u.size() - 4;
-    CHECK_FALSE(empty_row.l.array().isNaN().any());
-    CHECK_FALSE(empty_row.u.array().isNaN().any());
-    CHECK(empty_row.u(terminal_row) == -infinity);
-    CHECK((empty_row.l.head(terminal_row).array() <= empty_row.u.head(terminal_row).array()).all());
-    CHECK((empty_row.l.tail(3).array() <= empty_row.u.tail(3).array()).all());
 }
 
 TEST_CASE("Linear MPC poses one symmetric ellipsoid weight when the configured one drifts by rounding", "[mpc][configuration][terminal_set][hardening]")
@@ -2140,8 +2007,10 @@ TEST_CASE("Linear MPC poses one symmetric ellipsoid weight when the configured o
     auto encoded = [&](const Eigen::Matrix2d& P)
     {
         const std::optional<ctrlpp::terminal_set<double, NX>> set{ctrlpp::ellipsoidal_set<double, NX>{P, 1.0}};
-        auto A = ctrlpp::detail::build_constraint_matrix<double, NX, NU>(shape_horizon, plant.A, plant.B, std::nullopt, std::nullopt, false, std::nullopt, std::nullopt, std::nullopt, set);
-        auto [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(shape_horizon, Eigen::Vector2d::Zero(), std::nullopt, std::nullopt, false, std::nullopt, std::nullopt, std::nullopt, set);
+        auto A = ctrlpp::detail::build_constraint_matrix<double, NX, NU>(
+                shape_horizon, plant.A, plant.B, std::nullopt, std::nullopt, false, std::nullopt, std::nullopt, std::nullopt, set);
+        auto [l, u] = ctrlpp::detail::build_bounds_vectors<double, NX, NU>(
+                shape_horizon, Eigen::Vector2d::Zero(), std::nullopt, std::nullopt, false, std::nullopt, std::nullopt, std::nullopt, set);
         return std::tuple{dense_entries(A), l, u};
     };
     auto const [A_symmetric, l_symmetric, u_symmetric] = encoded(symmetric);
@@ -2155,7 +2024,8 @@ TEST_CASE("Linear MPC poses one symmetric ellipsoid weight when the configured o
 
 TEST_CASE("Predictive factories report the first violated rule in the documented order", "[mpc][nmpc][configuration][hardening]")
 {
-    auto both = [](auto first, auto second) {
+    auto both = [](auto first, auto second)
+    {
         return [=](auto& cfg)
         {
             first(cfg);
@@ -2185,10 +2055,12 @@ TEST_CASE("Predictive factories report the first violated rule in the documented
     CHECK(linear_outcome_on(nan_dynamics(), inverted_input) == linear_refusal(ctrlpp::controller_construction_error::invalid_input_bounds));
     CHECK(linear_outcome_on(nan_dynamics(), input_weight(0.0)) == linear_refusal(ctrlpp::controller_construction_error::non_finite_system));
     CHECK(linear_outcome_on(nan_dynamics(), zero_state_weight) == linear_refusal(ctrlpp::controller_construction_error::non_finite_system));
-    auto const nan_dynamics_overflowing_map = corrupted_system([](auto& system) {
-        system.A(0, 1) = not_a_number;
-        system.C *= 1e200;
-    });
+    auto const nan_dynamics_overflowing_map = corrupted_system(
+            [](auto& system)
+            {
+                system.A(0, 1) = not_a_number;
+                system.C *= 1e200;
+            });
     CHECK(linear_outcome_on(nan_dynamics_overflowing_map, leave_configuration) == linear_refusal(ctrlpp::controller_construction_error::non_finite_system));
     CHECK(linear_outcome_on(scaled_output_map(1e200), input_weight(0.0)) == linear_refusal(ctrlpp::controller_construction_error::non_finite_state_space_weight));
 

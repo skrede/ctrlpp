@@ -88,8 +88,11 @@ protected:
             m_bridge->bind(*m_problem);
     }
 
+    // Without a set-up problem the solver stays empty, so the solve reports an error instead of reading a null problem.
     void prepare_solver(const Eigen::VectorX<Scalar>& x0)
     {
+        if(m_problem == nullptr)
+            return;
         if(std::holds_alternative<std::monostate>(m_solver))
         {
             emplace_solver(x0);

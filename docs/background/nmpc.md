@@ -134,7 +134,7 @@ derivative-free models or an augmented Lagrangian.
 
 As in linear MPC, infeasibility can occur when hard constraints conflict with
 the dynamics. Soft constraints with L1 penalty relaxation
-[1, Sec. 12.6, Eq. (12.46), p. 265] prevent solver failure:
+[1, Sec. 12.6, Eq. (12.46), p. 266] prevent solver failure:
 
 $$
 g(x_i, u_i) - \epsilon_i \le 0, \quad \epsilon_i \ge 0

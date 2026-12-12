@@ -33,14 +33,15 @@ enum class nlp_stop_criterion : std::uint8_t
     other
 };
 
-// The enumerators are not in the order setup checks them: setup refuses with constraints_unsupported, then
-// dimension_mismatch, then constraint_cap_exceeded, then equality_rows_exceed_dimension.
+// The enumerators are not in the order setup checks them: setup refuses with invalid_settings, then
+// constraints_unsupported, then dimension_mismatch, then constraint_cap_exceeded, then equality_rows_exceed_dimension.
 enum class argmin_setup_error : std::uint8_t
 {
     constraints_unsupported,
     constraint_cap_exceeded,
     dimension_mismatch,
-    equality_rows_exceed_dimension
+    equality_rows_exceed_dimension,
+    invalid_settings
 };
 
 }
