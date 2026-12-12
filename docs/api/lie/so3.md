@@ -22,7 +22,7 @@ template <ctrlpp_floating_scalar Scalar>
 Eigen::Quaternion<Scalar> exp(const Vector<Scalar, 3>& phi);
 ```
 
-Exponential map: rotation vector (angle-axis) to unit quaternion, `[cos(theta/2), sin(theta/2) phi / theta]` with `theta = |phi|`. Below `theta = 1e-7` both parts take their Taylor series, `1 - theta^2/8` and `1/2 - theta^2/48`. The vector is divided by its largest component magnitude before its norm is formed, so a vector whose squared norm would overflow or underflow still maps correctly; the angle is reduced modulo `4 pi`, the period of the quaternion, and the result is normalized. The zero vector maps to the identity.
+Exponential map: rotation vector (angle-axis) to unit quaternion, `[cos(theta/2), sin(theta/2) phi / theta]` with `theta = |phi|`. Below `theta = 1e-7` both parts take their Taylor series, `1 - theta^2/8` and `1/2 - theta^2/48`. The vector is divided by its largest component magnitude before its norm is formed, so a vector whose squared norm would overflow or underflow still maps correctly. The half angle is passed to `cos` and `sin` unreduced, since the standard library reduces it by an exact `pi`, whereas reducing it by the rounded `4 pi` would lose accuracy in proportion to the angle (41 eps at 1000 rad, `1.6e-9` at `1e8` rad); only an angle whose norm overflows is reduced modulo `4 pi`, the period of the quaternion. The result is normalized. The zero vector maps to the identity. A vector with a `NaN` or infinite component maps to the quaternion whose four coefficients are `NaN`, so the fault propagates; Eigen's `maxCoeff` skips a `NaN`, which without that test could map `(0, NaN, 0)` to the identity.
 
 ### log
 

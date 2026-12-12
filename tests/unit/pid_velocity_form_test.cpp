@@ -139,7 +139,7 @@ TEMPLATE_TEST_CASE("velocity_form PID emits no derivative increment on the first
     CHECK(ctrlpp::test::commanded(pid.compute(vs(S{1}), vs(m2), dt))[0] == du3);
 }
 
-TEMPLATE_TEST_CASE("velocity_form PD setpoint step emits kp*e once, with no derivative kick and no parked offset",
+TEMPLATE_TEST_CASE("velocity_form PD setpoint step from rest emits kp*e once, with no derivative kick, while no limit binds",
     "[pid][siso][velocity-form]", float, double)
 {
     using S = TestType;

@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
 
 using Catch::Matchers::WithinAbs;
 
@@ -33,9 +34,8 @@ double output_continuity_tol(double scale)
 
 // The integral state is stored in output units (each increment is ki*e*dt and enters
 // the output directly), so its contribution to the output is already continuous across
-// a gain change. set_params must therefore leave the integral state untouched: this is
-// what makes gain scheduling bumpless. Rescaling the state by ki_old/ki_new would
-// instead step the integral contribution, injecting a bump.
+// a Ki change. set_params must therefore leave the integral state untouched: rescaling
+// the state by ki_old/ki_new would instead step the integral contribution.
 TEST_CASE("set_params with a Ki change is bumpless (integral state unchanged)",
     "[pid][siso][gain-scheduling]")
 {
@@ -107,7 +107,9 @@ TEST_CASE("set_params with Ki going to zero preserves the accumulated integral",
     REQUIRE_THAT(u, WithinAbs(kp * (sp - meas) + integral_before, output_continuity_tol(u)));
 }
 
-TEST_CASE("set_params with a Kp change steps only the proportional term",
+// Astrom and Hagglund, "Advanced PID Control", 2006, Sec. 13.5, Eq. (13.25): a gain change keeps P + I invariant,
+// I_new = I_old + kp_old (b_old sp - y) - kp_new (b_new sp - y), at the last cycle's setpoint and measurement.
+TEST_CASE("set_params with a Kp change keeps P + I and the command continuous",
     "[pid][siso][gain-scheduling]")
 {
     const double kp_old = 1.0, kp_new = 2.0, ki = 0.5;
@@ -131,16 +133,73 @@ TEST_CASE("set_params with a Kp change steps only the proportional term",
     new_cfg.kp = vec1(kp_new);
     REQUIRE(sched.set_params(new_cfg).has_value());
 
-    // Changing Kp leaves the integral state untouched (Ki unchanged), so the only
-    // difference on the next step is the deliberate proportional change on the current
-    // error, (kp_new - kp_old)*ep.
-    REQUIRE_THAT(sched.integral()[0], WithinAbs(integral_before, tol));
+    REQUIRE_THAT(sched.integral()[0], WithinAbs(integral_before + (kp_old - kp_new) * ep, output_continuity_tol(integral_before)));
 
     const double u_ref = ctrlpp::test::commanded(ref.compute(vec1(sp), vec1(meas), Ts))[0];
     const double u_sched = ctrlpp::test::commanded(sched.compute(vec1(sp), vec1(meas), Ts))[0];
-    const double expected_diff = (kp_new - kp_old) * ep;
+    REQUIRE_THAT(u_sched, WithinAbs(u_ref, output_continuity_tol(u_ref)));
+}
 
-    REQUIRE_THAT(u_sched - u_ref, WithinAbs(expected_diff, output_continuity_tol(u_sched)));
+TEST_CASE("set_params with set-point weighting is bumpless at a settled operating point",
+    "[pid][siso][gain-scheduling]")
+{
+    SisoPid::config_type cfg{};
+    cfg.kp = vec1(1.0);
+    cfg.ki = vec1(1.0);
+    cfg.b = vec1(0.5);
+    auto pid = ctrlpp::test::constructed(SisoPid::create(cfg));
+    REQUIRE(pid.set_integral(vec1(15.0)).has_value());
+    const double u_before = ctrlpp::test::commanded(pid.compute(vec1(10.0), vec1(10.0), Ts))[0];
+    REQUIRE(u_before == 10.0);
+
+    for (const auto& [kp, b] : {std::pair{2.0, 0.5}, std::pair{2.0, 1.0}, std::pair{0.5, 0.25}}) {
+        CAPTURE(kp, b);
+        SisoPid::config_type new_cfg = cfg;
+        new_cfg.kp = vec1(kp);
+        new_cfg.b = vec1(b);
+        REQUIRE(pid.set_params(new_cfg).has_value());
+        const double u_after = ctrlpp::test::commanded(pid.compute(vec1(10.0), vec1(10.0), Ts))[0];
+        REQUIRE_THAT(u_after, WithinAbs(u_before, output_continuity_tol(u_before)));
+    }
+}
+
+// Without integral action nothing would ever decay a re-seeded integral, so a P-only controller keeps no
+// integral and returns kp_new * e after a Kp change, at zero error included.
+TEST_CASE("set_params leaves a channel without integral action unseeded",
+    "[pid][siso][gain-scheduling]")
+{
+    SisoPid::config_type cfg{};
+    cfg.kp = vec1(1.0);
+    auto pid = ctrlpp::test::constructed(SisoPid::create(cfg));
+    REQUIRE(pid.compute(vec1(1.0), vec1(0.0), Ts).has_value());
+
+    SisoPid::config_type new_cfg = cfg;
+    new_cfg.kp = vec1(3.0);
+    REQUIRE(pid.set_params(new_cfg).has_value());
+    REQUIRE(pid.integral()[0] == 0.0);
+    for (const double e : {1.0, 0.5, 0.0}) {
+        CAPTURE(e);
+        REQUIRE(ctrlpp::test::commanded(pid.compute(vec1(e), vec1(0.0), Ts))[0] == 3.0 * e);
+    }
+}
+
+TEST_CASE("set_params refuses a gain whose bumpless integral overflows and changes nothing",
+    "[pid][siso][gain-scheduling]")
+{
+    SisoPid::config_type cfg{};
+    cfg.kp = vec1(1.0);
+    cfg.ki = vec1(1.0);
+    auto pid = ctrlpp::test::constructed(SisoPid::create(cfg));
+    REQUIRE(pid.compute(vec1(0.0), vec1(-1e300), Ts).has_value());
+    const double integral_before = pid.integral()[0];
+
+    SisoPid::config_type new_cfg = cfg;
+    new_cfg.kp = vec1(-1e300);
+    const auto refused = pid.set_params(new_cfg);
+    REQUIRE_FALSE(refused.has_value());
+    REQUIRE(refused.error() == ctrlpp::pid_config_error::non_finite_integral);
+    REQUIRE(pid.integral()[0] == integral_before);
+    REQUIRE(pid.params().kp[0] == 1.0);
 }
 
 TEST_CASE("params() returns current config after set_params",

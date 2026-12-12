@@ -1,7 +1,8 @@
 #ifndef HPP_GUARD_CTRLPP_LIE_SO3_H
 #define HPP_GUARD_CTRLPP_LIE_SO3_H
 
-// Hamilton convention throughout: q1 * q2 is rotation q1 followed by q2. Serialization is w-first,
+// Hamilton convention throughout: q1 * q2 is rotation q1 followed by q2 about the axes q1 produced (the body
+// frame); about fixed axes q2 acts first. Serialization is w-first,
 // [w, x, y, z], while Eigen::Quaternion stores [x, y, z, w], so coeffs() is never exposed; the
 // components are read through w(), vec(), x(), y() and z().
 // @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, App. B, Eqs. 131 and 138, and App. B-A after Eq. 133
@@ -14,6 +15,7 @@
 #include <Eigen/Geometry>
 
 #include <cmath>
+#include <limits>
 #include <numbers>
 
 namespace ctrlpp
@@ -30,11 +32,15 @@ enum class so3_error
 namespace ctrlpp::so3
 {
 
-// Rodrigues formula, with its Taylor expansion near zero.
+// Rodrigues formula, with its Taylor expansion near zero; only an overflowing angle is reduced here, since libm reduces
+// by an exact pi and a rounded 4 pi loses accuracy with the angle. Eigen's maxCoeff skips a NaN, so a non-finite
+// argument is mapped to the all-NaN quaternion first.
 // @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, Eq. 132
 template <ctrlpp_floating_scalar Scalar>
 Eigen::Quaternion<Scalar> exp(const Vector<Scalar, 3>& phi)
 {
+    if(!phi.allFinite())
+        return Eigen::Quaternion<Scalar>{Vector<Scalar, 4>::Constant(std::numeric_limits<Scalar>::quiet_NaN())};
     Scalar const scale = phi.cwiseAbs().maxCoeff();
     if(scale == Scalar{0})
         return Eigen::Quaternion<Scalar>::Identity();
@@ -53,9 +59,7 @@ Eigen::Quaternion<Scalar> exp(const Vector<Scalar, 3>& phi)
     else
     {
         Scalar const period = Scalar{4} * std::numbers::pi_v<Scalar>;
-        Scalar const scale_period = period / scaled_norm;
-        Scalar const reduced_theta = std::fmod(std::fmod(scale, scale_period) * scaled_norm, period);
-        Scalar const half_theta = reduced_theta / Scalar{2};
+        Scalar const half_theta = std::isfinite(theta) ? theta / Scalar{2} : std::fmod(std::fmod(scale, period / scaled_norm) * scaled_norm, period) / Scalar{2};
         q.w() = std::cos(half_theta);
         q.vec() = (std::sin(half_theta) / scaled_norm) * scaled;
     }
@@ -123,7 +127,7 @@ ctrlpp::expected<Eigen::Quaternion<Scalar>, so3_error> normalize(const Eigen::Qu
 }
 
 // [v]_x * u = v x u.
-// @cite sola2021 Eq. 10
+// @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, App. B (the SO(3) hat operator)
 template <typename Scalar>
 Matrix<Scalar, 3, 3> skew(const Vector<Scalar, 3>& v)
 {

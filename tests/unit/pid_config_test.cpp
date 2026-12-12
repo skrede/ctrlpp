@@ -525,8 +525,10 @@ TEMPLATE_TEST_CASE("PID set_params refuses without touching the controller", "[p
     }
 }
 
-TEMPLATE_TEST_CASE("PID set_params accepts a valid configuration and keeps the integrator", "[pid][config]", float,
-                   double)
+// A ki change leaves the integrator bit for bit; a kp change re-seeds it so P + I is continuous, which the
+// gain-scheduling tests pin.
+TEMPLATE_TEST_CASE("PID set_params accepts a valid configuration and keeps the integrator across a ki change",
+                   "[pid][config]", float, double)
 {
     using Scalar = TestType;
     using Pid = filtered_pid<Scalar>;
@@ -535,10 +537,10 @@ TEMPLATE_TEST_CASE("PID set_params accepts a valid configuration and keeps the i
     auto const integral_before = controller.integral();
 
     auto retuned = filtered_baseline<Scalar>();
-    retuned.kp = Pid::vector_t::Constant(Scalar{3});
+    retuned.ki = Pid::vector_t::Constant(Scalar{3});
     REQUIRE(controller.set_params(retuned).has_value());
     REQUIRE(same_bits(controller.integral(), integral_before));
-    REQUIRE(same_bits(controller.params().kp, retuned.kp));
+    REQUIRE(same_bits(controller.params().ki, retuned.ki));
 }
 
 TEMPLATE_TEST_CASE("PID set_integral refuses a non-finite value and accepts a finite one", "[pid][config]", float,

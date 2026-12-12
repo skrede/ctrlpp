@@ -40,7 +40,7 @@ TEST_CASE("Dead-zone prevents parameter drift at steady state", "[mrac][dead_zon
     cfg.gamma_r << 0.5;
     cfg.robustification.threshold = 0.01;
 
-    ctrl_t ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrl_t::create(cfg));
 
     double x = 0.0;
     double theta_x_5000 = 0.0;
@@ -73,7 +73,7 @@ TEST_CASE("Dead-zone freezes adaptation below threshold", "[mrac][dead_zone]")
     cfg.gamma_r << 0.5;
     cfg.robustification.threshold = 100.0;
 
-    ctrl_t ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrl_t::create(cfg));
 
     double x = 0.0;
     for(int k = 0; k < 10; ++k)
@@ -97,7 +97,7 @@ TEST_CASE("Sigma-modification adds leakage to parameters", "[mrac][sigma_modific
     cfg.theta_r_0 << 1.0;
     cfg.robustification.sigma = 0.1;
 
-    ctrl_t ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrl_t::create(cfg));
 
     REQUIRE(ctrl.evaluate(vec1(0.0), vec1(0.0)).has_value());
 
@@ -114,7 +114,7 @@ TEST_CASE("Sigma-modification parameters remain bounded over long horizon", "[mr
     cfg.gamma_r << 0.5;
     cfg.robustification.sigma = 0.01;
 
-    ctrl_t ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrl_t::create(cfg));
 
     double x = 0.0;
     for(int k = 0; k < 10000; ++k)
@@ -147,13 +147,13 @@ TEST_CASE("e-modification scales leakage by error magnitude", "[mrac][e_modifica
 
     // Scenario 1: x_model_0 = 0 so e = x - x_model = 0 - x_model_after_propagation
     // With x=0 and r=0, x_model stays 0, so e=0 => no leakage
-    ctrl_t ctrl_zero(make_cfg(0.0));
+    auto ctrl_zero = ctrlpp::test::constructed(ctrl_t::create(make_cfg(0.0)));
     REQUIRE(ctrl_zero.evaluate(vec1(0.0), vec1(0.0)).has_value());
     auto theta_x_zero_error = ctrl_zero.theta_x()(0, 0);
 
     // Scenario 2: x_model_0 = 10.0 so after propagation x_model = 0.9*10 = 9.0
     // e = 0 - 9.0 = -9.0, large error => significant leakage
-    ctrl_t ctrl_large(make_cfg(10.0));
+    auto ctrl_large = ctrlpp::test::constructed(ctrl_t::create(make_cfg(10.0)));
     REQUIRE(ctrl_large.evaluate(vec1(0.0), vec1(0.0)).has_value());
     auto theta_x_large_error = ctrl_large.theta_x()(0, 0);
 
@@ -173,7 +173,7 @@ TEST_CASE("e-modification parameters remain bounded over long horizon", "[mrac][
     cfg.gamma_r << 0.5;
     cfg.robustification.delta = 0.01;
 
-    ctrl_t ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrl_t::create(cfg));
 
     double x = 0.0;
     for(int k = 0; k < 10000; ++k)

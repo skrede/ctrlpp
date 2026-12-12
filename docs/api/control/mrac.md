@@ -39,9 +39,9 @@ Header: `#include <ctrlpp/control/mrac_config.h>`
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `reference_model` | `discrete_state_space<Scalar, NX, NU, NX>` | zero | Discrete-time reference model (A_m, B_m, C_m, D_m) |
-| `gamma_x` | `Matrix<Scalar, NX, NX>` | zero | SPD adaptation gain for state parameters (user must set; SPD not enforced; the zero default disables the gradient term) |
-| `gamma_r` | `Matrix<Scalar, NU, NU>` | zero | SPD adaptation gain for reference parameters (user must set; SPD not enforced; the zero default disables the gradient term) |
+| `reference_model` | `discrete_state_space<Scalar, NX, NU, NX>` | zero | Discrete-time reference model; only A_m and B_m are read, since the controller tracks the model state |
+| `gamma_x` | `Matrix<Scalar, NX, NX>` | zero | Symmetric positive semi-definite adaptation gain for state parameters (user must set; the zero default disables the gradient term) |
+| `gamma_r` | `Matrix<Scalar, NU, NU>` | zero | Symmetric positive semi-definite adaptation gain for reference parameters (user must set; the zero default disables the gradient term) |
 | `sign_b` | `Matrix<Scalar, NU, NU>` | Identity | Sign-definite part of the plant's input gain, applied on the left of the update |
 | `theta_x_0` | `Matrix<Scalar, NU, NX>` | zero | Initial state parameter estimate |
 | `theta_r_0` | `Matrix<Scalar, NU, NU>` | zero | Initial reference parameter estimate |
@@ -49,7 +49,7 @@ Header: `#include <ctrlpp/control/mrac_config.h>`
 | `W` | `Matrix<Scalar, NX, NX>` | Identity | Weight of the error norm `sqrt(e' W e)` that `dead_zone` and `e_modification` read (identity gives the Euclidean norm) |
 | `robustification` | `Robustification::config` (`Robustification::config<Scalar>` for `dead_zone`, `sigma_modification` and `e_modification`) | value-initialized | Robustification options (see below); the `threshold`, `sigma` and `delta` fields default to zero |
 
-The adaptation gains `gamma_x` and `gamma_r` are meant to be symmetric positive definite, as the Lyapunov argument behind the law takes them; neither is checked. Larger values give faster adaptation but may cause oscillation. The `sign_b` matrix captures the sign structure of the unknown plant input matrix; for most applications with positive-definite B_p, the default identity suffices.
+The adaptation gains `gamma_x` and `gamma_r` must be symmetric positive semi-definite, as the Lyapunov argument behind the law takes them; `create` refuses either otherwise. Larger values give faster adaptation but may cause oscillation. The `sign_b` matrix captures the sign structure of the unknown plant input matrix; for most applications with positive-definite B_p, the default identity suffices.
 
 With `e` the tracking error after the reference model has been propagated, the update is
 
@@ -72,7 +72,7 @@ Freezes adaptation when the weighted tracking error norm `sqrt(e' W e)` is at or
 
 **When to use:** Known noise bound. Set threshold slightly above the expected noise level. Most aggressive at preventing small-signal drift, but requires a noise bound estimate.
 
-**Theory:** Slotine & Li, *Applied Nonlinear Control*, Sec. 8.6.
+**Theory:** Slotine & Li, *Applied Nonlinear Control*, Sec. 8.6, Eqs. (8.75)-(8.76), p. 357.
 
 ```cpp
 using config = ctrlpp::mrac_config<double, 2, 2, ctrlpp::dead_zone>;
@@ -85,7 +85,7 @@ cfg.robustification.threshold = 0.01;
 
 Subtracts `sigma * theta` from each parameter matrix every cycle, decaying the parameters toward zero when the adaptation gradient is small.
 
-**Config field:** `robustification.sigma` (Scalar)<br/> leakage rate (typical range 0.001--0.1).
+**Config field:** `robustification.sigma` (Scalar)<br/> leakage rate (typical range 0.001--0.1). `create` refuses a `sigma` outside `[0, 1]`: the parameters are scaled by `1 - sigma` each cycle, which reverses their sign for `sigma > 1`.
 
 **When to use:** Unknown noise bound. Provides global boundedness without needing a noise estimate. Simple to tune: one scalar parameter.
 
@@ -117,13 +117,29 @@ cfg.robustification.delta = 0.05;
 
 ## Class Methods
 
-### Constructor
+### create
 
 ```cpp
-explicit mrac_controller(const config_type& cfg);
+static expected<mrac_controller, mrac_error> create(const config_type& cfg);
 ```
 
-Constructs the controller from a configuration struct. Stores the configuration and initializes the reference-model state and the adapted parameters to `x_model_0`, `theta_x_0` and `theta_r_0`. Nothing is validated; a non-finite initial value is reported by the first `evaluate`.
+Validates the configuration and constructs the controller, or reports the first fault it finds. `create` is the only construction path: the constructor is private. On success the reference-model state and the adapted parameters start at `x_model_0`, `theta_x_0` and `theta_r_0`. A gain or weight whose asymmetry is within rounding drift is symmetrized, and structural asymmetry is refused ([Rounding drift is accepted, structure is refused](../../guides/patterns/numerical-behavior.md#rounding-drift-is-accepted-structure-is-refused)). The checks run in the order of the table, which lists every enumerator of `mrac_error` (header `<ctrlpp/control/mrac_config.h>`) in declaration order.
+
+| Enumerator | Cause |
+|---|---|
+| `non_finite_reference_model` | `reference_model.A` or `reference_model.B` has a `NaN` or infinite entry. |
+| `invalid_adaptation_gain` | `gamma_x` or `gamma_r` is not finite, not symmetric, or not positive semi-definite. |
+| `non_finite_input_sign` | `sign_b` has a `NaN` or infinite entry. |
+| `non_finite_initial_value` | `theta_x_0`, `theta_r_0` or `x_model_0` has a `NaN` or infinite entry. |
+| `invalid_error_weight` | With `dead_zone` or `e_modification`, which read it, `W` is not finite, not symmetric, or not positive semi-definite. An indefinite `W` gives the error norm no value, which would silently stop the dead zone from adapting. |
+| `invalid_robustification` | The `dead_zone` `threshold` or the `e_modification` `delta` is `NaN`, infinite or negative, or the `sigma_modification` `sigma` lies outside `[0, 1]`. |
+
+```cpp
+auto made = ctrlpp::mrac_controller<double>::create(cfg);
+if(!made) {
+    // made.error() names the first field that cannot work
+}
+```
 
 ### evaluate
 
@@ -230,7 +246,13 @@ int main()
     cfg.gamma_x << 0.5;
     cfg.gamma_r << 0.5;
 
-    controller ctrl(cfg);
+    auto made = controller::create(cfg);
+    if(!made.has_value())
+    {
+        std::cerr << "invalid MRAC configuration\n";
+        return 1;
+    }
+    auto& ctrl = *made;
 
     constexpr double a_p = 0.8, b_p = 0.5;
     double x_plant = 0.0;
@@ -295,7 +317,13 @@ int main()
     cfg.gamma_x = 0.3 * ctrlpp::Matrix<double, NX, NX>::Identity();
     cfg.gamma_r = 0.3 * ctrlpp::Matrix<double, NU, NU>::Identity();
 
-    controller ctrl(cfg);
+    auto made = controller::create(cfg);
+    if(!made.has_value())
+    {
+        std::cerr << "invalid MRAC configuration\n";
+        return 1;
+    }
+    auto& ctrl = *made;
 
     ctrlpp::Matrix<double, NX, NX> A_p;
     A_p << 0.8, 0.1,

@@ -20,7 +20,13 @@ int main(int argc, char** argv)
     cfg.gamma_r(0, 0) = 100.0;
     cfg.sign_b(0, 0) = 1.0;
 
-    ctrlpp::mrac_controller<double, 1, 1> controller(cfg);
+    auto made = ctrlpp::mrac_controller<double, 1, 1>::create(cfg);
+    if(!made)
+    {
+        std::cerr << "bench_mrac: mrac_controller::create refused the configuration\n";
+        return 1;
+    }
+    auto& controller = *made;
 
     ctrlpp::Vector<double, 1> x{0.5};
     ctrlpp::Vector<double, 1> r{1.0};

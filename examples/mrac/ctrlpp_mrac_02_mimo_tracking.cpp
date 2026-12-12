@@ -26,7 +26,13 @@ int main()
     cfg.gamma_x = 0.3 * ctrlpp::Matrix<double, NX, NX>::Identity();
     cfg.gamma_r = 0.3 * ctrlpp::Matrix<double, NU, NU>::Identity();
 
-    controller ctrl(cfg);
+    auto made = controller::create(cfg);
+    if(!made.has_value())
+    {
+        std::cerr << "invalid MRAC configuration\n";
+        return 1;
+    }
+    auto& ctrl = *made;
 
     ctrlpp::Matrix<double, NX, NX> A_p;
     A_p << 0.8, 0.1, 0.0, 0.7;

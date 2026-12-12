@@ -128,11 +128,130 @@ void assert_parameters_within_leakage_bound(Controller& ctrl, double gamma, int 
 
 }
 
+template <typename Controller>
+auto mrac_refusal(const typename Controller::config_type& cfg) -> ctrlpp::mrac_error
+{
+    auto made = Controller::create(cfg);
+    REQUIRE_FALSE(made.has_value());
+    return made.error();
+}
+
+TEST_CASE("MRAC create refuses a configuration the adaptation law cannot run on", "[mrac][hardening][negative]")
+{
+    using siso = ctrlpp::mrac_controller<double>;
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+
+    auto cfg = make_siso_config(0.5);
+    cfg.reference_model.B << nan;
+    CHECK(mrac_refusal<siso>(cfg) == ctrlpp::mrac_error::non_finite_reference_model);
+
+    for(const double gamma : {nan, inf, -0.5})
+    {
+        CAPTURE(gamma);
+        cfg = make_siso_config(0.5);
+        cfg.gamma_x << gamma;
+        CHECK(mrac_refusal<siso>(cfg) == ctrlpp::mrac_error::invalid_adaptation_gain);
+        cfg = make_siso_config(0.5);
+        cfg.gamma_r << gamma;
+        CHECK(mrac_refusal<siso>(cfg) == ctrlpp::mrac_error::invalid_adaptation_gain);
+    }
+
+    cfg = make_siso_config(0.5);
+    cfg.sign_b << nan;
+    CHECK(mrac_refusal<siso>(cfg) == ctrlpp::mrac_error::non_finite_input_sign);
+
+    cfg = make_siso_config(0.5);
+    cfg.theta_r_0 << inf;
+    CHECK(mrac_refusal<siso>(cfg) == ctrlpp::mrac_error::non_finite_initial_value);
+    cfg = make_siso_config(0.5);
+    cfg.x_model_0 << nan;
+    CHECK(mrac_refusal<siso>(cfg) == ctrlpp::mrac_error::non_finite_initial_value);
+
+    // The default zero gains disable the gradient term and are accepted.
+    CHECK(siso::create(siso::config_type{}).has_value());
+}
+
+TEST_CASE("MRAC create refuses an asymmetric or indefinite gain and symmetrizes rounding drift", "[mrac][hardening][negative]")
+{
+    using mimo = ctrlpp::mrac_controller<double, 2, 2>;
+    mimo::config_type cfg{};
+    cfg.reference_model.A = 0.9 * ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.reference_model.B = 0.1 * ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.gamma_r = ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.gamma_x << 1.0, 0.5, 0.0, 1.0;
+    CHECK(mrac_refusal<mimo>(cfg) == ctrlpp::mrac_error::invalid_adaptation_gain);
+    cfg.gamma_x << 1.0, 2.0, 2.0, 1.0;
+    CHECK(mrac_refusal<mimo>(cfg) == ctrlpp::mrac_error::invalid_adaptation_gain);
+    cfg.gamma_x << 1.0, 0.5, std::nextafter(0.5, 1.0), 1.0;
+    CHECK(mimo::create(cfg).has_value());
+}
+
+TEST_CASE("MRAC create refuses a robustification parameter outside its domain", "[mrac][hardening][negative]")
+{
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    using dz = ctrlpp::mrac_controller<double, 1, 1, ctrlpp::dead_zone>;
+    using sm = ctrlpp::mrac_controller<double, 1, 1, ctrlpp::sigma_modification>;
+    using em = ctrlpp::mrac_controller<double, 1, 1, ctrlpp::e_modification>;
+
+    dz::config_type dz_cfg{};
+    dz_cfg.reference_model = make_ref_model();
+    for(const double threshold : {nan, -0.1, std::numeric_limits<double>::infinity()})
+    {
+        dz_cfg.robustification.threshold = threshold;
+        CHECK(mrac_refusal<dz>(dz_cfg) == ctrlpp::mrac_error::invalid_robustification);
+    }
+    // An indefinite W gives the error norm no value, so the dead zone would never adapt.
+    dz_cfg.robustification.threshold = 0.1;
+    dz_cfg.W << -1.0;
+    CHECK(mrac_refusal<dz>(dz_cfg) == ctrlpp::mrac_error::invalid_error_weight);
+
+    sm::config_type sm_cfg{};
+    sm_cfg.reference_model = make_ref_model();
+    for(const double sigma : {nan, -0.01, std::nextafter(1.0, 2.0), 1.5})
+    {
+        sm_cfg.robustification.sigma = sigma;
+        CHECK(mrac_refusal<sm>(sm_cfg) == ctrlpp::mrac_error::invalid_robustification);
+    }
+    sm_cfg.robustification.sigma = 1.0;
+    sm_cfg.W << -1.0;
+    CHECK(sm::create(sm_cfg).has_value());
+
+    em::config_type em_cfg{};
+    em_cfg.reference_model = make_ref_model();
+    for(const double delta : {nan, -0.01})
+    {
+        em_cfg.robustification.delta = delta;
+        CHECK(mrac_refusal<em>(em_cfg) == ctrlpp::mrac_error::invalid_robustification);
+    }
+}
+
+// W is accepted within rounding of positive semi-definite, so e' W e can round below zero: here e' W e = -u
+// exactly for e = (1, -1). The error norm takes it as zero instead of the square root of a negative number.
+TEST_CASE("MRAC e-modification takes a rounded-negative weighted error norm as zero", "[mrac][hardening][robustness]")
+{
+    using emod = ctrlpp::mrac_controller<double, 2, 2, ctrlpp::e_modification>;
+    emod::config_type cfg{};
+    cfg.reference_model.A = 0.9 * ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.reference_model.B = 0.1 * ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.gamma_x = ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.gamma_r = ctrlpp::Matrix<double, 2, 2>::Identity();
+    cfg.robustification.delta = 0.1;
+    cfg.W << 1.0, 1.0, 1.0, std::nextafter(1.0, 0.0);
+    auto ctrl = ctrlpp::test::constructed(emod::create(cfg));
+
+    ctrlpp::Vector<double, 2> x;
+    x << 1.0, -1.0;
+    REQUIRE((x.transpose() * cfg.W * x)(0, 0) < 0.0);
+    REQUIRE(ctrl.evaluate(x, ctrlpp::Vector<double, 2>::Zero()).has_value());
+    REQUIRE(ctrl.theta_x().allFinite());
+}
+
 TEST_CASE("MRAC NaN state is rejected without touching the adaptive parameters",
           "[mrac][hardening][negative]")
 {
     auto cfg = make_siso_config(0.5);
-    ctrlpp::mrac_controller<double> ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrlpp::mrac_controller<double>::create(cfg));
     // Adapt once first, so the parameter matrices hold something other than
     // their initial values and "unchanged" is a real claim.
     REQUIRE(ctrl.evaluate(vec1(0.5), vec1(1.0)).has_value());
@@ -160,7 +279,7 @@ TEST_CASE("MRAC NaN state is rejected without touching the adaptive parameters",
     // have recovered them. Compare against an instance that never saw it, and
     // compare the PARAMETERS, not only the command -- a command that happens to
     // match while the parameters diverged is the failure this catches.
-    ctrlpp::mrac_controller<double> reference(cfg);
+    auto reference = ctrlpp::test::constructed(ctrlpp::mrac_controller<double>::create(cfg));
     REQUIRE(reference.evaluate(vec1(0.5), vec1(1.0)).has_value());
 
     auto after = ctrlpp::test::commanded(ctrl.evaluate(vec1(0.25), vec1(1.0)));
@@ -175,7 +294,7 @@ TEST_CASE("MRAC rejects adaptation overflow without committing it",
           "[mrac][hardening][negative]")
 {
     auto cfg = make_siso_config(std::numeric_limits<double>::max());
-    ctrlpp::mrac_controller<double> controller(cfg);
+    auto controller = ctrlpp::test::constructed(ctrlpp::mrac_controller<double>::create(cfg));
     auto const theta_x_before = controller.theta_x();
     auto const theta_r_before = controller.theta_r();
     auto const model_before = controller.x_model();
@@ -193,7 +312,7 @@ TEST_CASE("MRAC NaN reference is rejected without touching the adaptive paramete
           "[mrac][hardening][negative]")
 {
     auto cfg = make_siso_config(0.5);
-    ctrlpp::mrac_controller<double> ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrlpp::mrac_controller<double>::create(cfg));
     REQUIRE(ctrl.evaluate(vec1(0.5), vec1(1.0)).has_value());
 
     const auto theta_x_before = ctrl.theta_x();
@@ -213,7 +332,7 @@ TEST_CASE("MRAC NaN reference is rejected without touching the adaptive paramete
     CHECK(tracking_error_before == ctrl.tracking_error());
     CHECK(ctrl.health() == ctrlpp::mrac_health::ok);
 
-    ctrlpp::mrac_controller<double> reference(cfg);
+    auto reference = ctrlpp::test::constructed(ctrlpp::mrac_controller<double>::create(cfg));
     REQUIRE(reference.evaluate(vec1(0.5), vec1(1.0)).has_value());
 
     auto after = ctrlpp::test::commanded(ctrl.evaluate(vec1(0.25), vec1(1.0)));
@@ -227,7 +346,7 @@ TEST_CASE("MRAC NaN reference is rejected without touching the adaptive paramete
 TEST_CASE("MRAC zero gamma produces zero adaptation", "[mrac][hardening][negative]")
 {
     auto cfg = make_siso_config(0.0);
-    ctrlpp::mrac_controller<double> ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrlpp::mrac_controller<double>::create(cfg));
 
     double x = 0.0;
     for(int k = 0; k < 100; ++k)
@@ -247,7 +366,7 @@ TEST_CASE("MRAC huge gamma 1e15 commands zero and then the adapted gain",
           "[mrac][hardening][negative]")
 {
     auto cfg = make_siso_config(1e15);
-    ctrlpp::mrac_controller<double> ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrlpp::mrac_controller<double>::create(cfg));
 
     // First cycle: the state is zero and both parameters are still at their zero
     // initial values when the command is formed, so the command is exactly zero
@@ -274,7 +393,7 @@ TEST_CASE("MRAC huge gamma 1e15 commands zero and then the adapted gain",
 TEST_CASE("MRAC known first-order gain after one step", "[mrac][hardening][precision]")
 {
     auto cfg = make_siso_config(0.5);
-    ctrlpp::mrac_controller<double> ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrlpp::mrac_controller<double>::create(cfg));
 
     // Step 1: x=0, r=1
     // x_model advances: 0.9*0 + 0.1*1 = 0.1
@@ -310,7 +429,7 @@ TEST_CASE("MRAC with a dead zone settles inside its own band and then stops adap
     constexpr double threshold = 0.01;
     cfg.robustification.threshold = threshold;
 
-    DeadZoneMrac ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(DeadZoneMrac::create(cfg));
 
     constexpr int steps = 5000;
     constexpr int settled_from = 2500;
@@ -363,7 +482,7 @@ TEST_CASE("MRAC sigma-modification holds the parameters inside its own leakage b
     cfg.gamma_r << gamma;
     cfg.robustification.sigma = sigma;
 
-    SigmaMrac ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(SigmaMrac::create(cfg));
 
     // Sigma-modification contracts the parameter by a constant factor every
     // cycle, so the bound's leakage is |1 - sigma| and does not depend on the
@@ -388,7 +507,7 @@ TEST_CASE("MRAC e-modification holds the parameters inside its own leakage bound
     cfg.gamma_r << gamma;
     cfg.robustification.delta = delta;
 
-    EmodMrac ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(EmodMrac::create(cfg));
 
     // e-modification's leakage is proportional to the tracking error, so it
     // fades as the loop settles and the bound has to be carried cycle by cycle

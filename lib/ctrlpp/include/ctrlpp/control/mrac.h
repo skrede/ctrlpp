@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_CONTROL_MRAC_H
 #define HPP_GUARD_CTRLPP_CONTROL_MRAC_H
 
-// @cite slotine1991 -- Slotine & Li, "Applied Nonlinear Control", 1991, Ch. 8
+// @cite slotine1991 -- Slotine & Li, "Applied Nonlinear Control", 1991, Sec. 8.3, pp. 335-339
 
 #include "ctrlpp/control/mrac_config.h"
 #include "ctrlpp/control/mrac_policies.h"
@@ -16,6 +16,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <algorithm>
 #include <type_traits>
 
 namespace ctrlpp
@@ -51,14 +52,12 @@ public:
     using theta_x_type = Matrix<Scalar, NU, NX>;
     using theta_r_type = Matrix<Scalar, NU, NU>;
 
-    explicit mrac_controller(const config_type& cfg)
-        : m_cfg{cfg}
-        , m_x_model{cfg.x_model_0}
-        , m_health{mrac_health::ok}
-        , m_theta_x{cfg.theta_x_0}
-        , m_theta_r{cfg.theta_r_0}
-        , m_tracking_error{state_type::Zero()}
+    static expected<mrac_controller, mrac_error> create(const config_type& cfg)
     {
+        config_type checked = cfg;
+        if(const auto refusal = detail::refused_mrac_config(checked))
+            return unexpected(*refusal);
+        return mrac_controller{checked};
     }
 
     // The cycle is classified before any member is written, so a rejected cycle leaves every member bitwise
@@ -124,6 +123,16 @@ private:
     theta_r_type m_theta_r;
     state_type m_tracking_error;
 
+    explicit mrac_controller(const config_type& cfg)
+        : m_cfg{cfg}
+        , m_x_model{cfg.x_model_0}
+        , m_health{mrac_health::ok}
+        , m_theta_x{cfg.theta_x_0}
+        , m_theta_r{cfg.theta_r_0}
+        , m_tracking_error{state_type::Zero()}
+    {
+    }
+
     expected<void, mrac_step_error> check_step(const state_type& x, const input_type& r) const
     {
         if(!m_x_model.allFinite())
@@ -167,7 +176,8 @@ private:
         return u;
     }
 
-    Scalar compute_error_norm(const state_type& e) const { return std::sqrt((e.transpose() * m_cfg.W * e)(0, 0)); }
+    // W is accepted within rounding of positive semi-definite, so the quadratic form can round below zero.
+    Scalar compute_error_norm(const state_type& e) const { return std::sqrt(std::max(Scalar{0}, (e.transpose() * m_cfg.W * e)(0, 0))); }
 };
 
 }

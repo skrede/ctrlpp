@@ -14,8 +14,10 @@
 #include "ctrlpp/expected.h"
 
 #include <cmath>
-#include <limits>
+#include <cstddef>
 #include <cstdint>
+#include <utility>
+#include <type_traits>
 
 namespace ctrlpp
 {
@@ -114,10 +116,12 @@ public:
         auto derived = detail::derive_pid_gains(new_cfg);
         if(!derived)
             return unexpected(derived.error());
-        // The integral is stored in output units, so its contribution is already continuous across a
-        // gain change: leaving it untouched is the bumpless transfer, rescaling it would inject a bump.
+        auto next_integral = bumpless_integral(new_cfg, *derived);
+        if(!next_integral.allFinite())
+            return unexpected(pid_config_error::non_finite_integral);
         m_cfg = new_cfg;
         m_gains = *derived;
+        m_integral = std::move(next_integral);
         return {};
     }
 
@@ -262,6 +266,24 @@ private:
         m_perf = previous.performance;
         m_first_step = previous.first_step;
         m_saturated = previous.saturated;
+    }
+
+    // The integral absorbs the change of the proportional term at the last cycle's signals, so P + I is invariant
+    // to the change of gain or set-point weight. A channel without integral action is left alone, since nothing
+    // would ever decay the absorbed step, and the velocity form needs no correction, both its P terms using the
+    // current gains.
+    // @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Sec. 13.5, Eq. (13.25), p. 425
+    vector_t bumpless_integral(const config_type& new_cfg, const detail::pid_gains<Scalar, NY>& new_gains) const
+    {
+        if constexpr(detail::contains_v<velocity_form, Policies...>)
+            return m_integral;
+        else
+        {
+            auto p_old = proportional_term(m_gains.kp, m_cfg.b, m_prev_sp, m_prev_meas);
+            auto p_new = proportional_term(new_gains.kp, new_cfg.b, m_prev_sp, m_prev_meas);
+            auto reseeded = (m_integral + (p_old - p_new)).eval();
+            return (new_gains.ki.array() != Scalar{0}).select(reseeded, m_integral).eval();
+        }
     }
 
     bool track(const vector_t& target)
@@ -436,13 +458,15 @@ private:
         return u_sat;
     }
 
+    vector_t compute_proportional_term(const vector_t& filtered_sp, const vector_t& filtered_meas) const { return proportional_term(m_gains.kp, m_cfg.b, filtered_sp, filtered_meas); }
+
     // @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Sec. 3.4, Eq. (3.18), p. 74
-    vector_t compute_proportional_term(const vector_t& filtered_sp, const vector_t& filtered_meas)
+    static vector_t proportional_term(const vector_t& kp, const vector_t& b, const vector_t& sp, const vector_t& meas)
     {
         vector_t ep;
         for(Eigen::Index i = 0; i < static_cast<Eigen::Index>(NY); ++i)
-            ep[i] = m_cfg.b[i] * filtered_sp[i] - filtered_meas[i];
-        return m_gains.kp.cwiseProduct(ep).eval();
+            ep[i] = b[i] * sp[i] - meas[i];
+        return kp.cwiseProduct(ep).eval();
     }
 
     // @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Sec. 13.3, Eqs. (13.7)-(13.9), pp. 415-416
@@ -598,10 +622,16 @@ private:
         }
     }
 
+    // In saturation the integrator follows I(k+1) = (1 - kb dt) I(k) + ..., which overshoots the reset for
+    // kb dt > 1 and diverges for kb dt > 2, so the per-cycle factor is capped at one, the deadbeat reset.
+    // @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Sec. 13.3, Eq. (13.23), p. 420
     void apply_back_calculation(const vector_t& u_sat, const vector_t& u_unconstrained, Scalar dt)
     {
-        auto feedback = m_gains.kb.cwiseProduct((u_sat - u_unconstrained).eval()).eval();
-        m_integral = (m_integral + feedback * dt).eval();
+        auto excess = (u_sat - u_unconstrained).eval();
+        auto feedback = m_gains.kb.cwiseProduct(excess).eval();
+        auto tracked = (m_integral + feedback * dt).eval();
+        auto deadbeat = (m_integral + excess).eval();
+        m_integral = ((m_gains.kb * dt).array() > Scalar{1}).select(deadbeat, tracked).eval();
     }
 
     // @cite caparroz2026 -- clamping decided from the previous sample's saturation error, Algorithm 2. The

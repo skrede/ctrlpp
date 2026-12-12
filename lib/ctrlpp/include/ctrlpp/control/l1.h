@@ -30,7 +30,7 @@ class l1_controller
     static_assert(NU > 0, "Input dimension NU must be positive");
     static_assert(NX == NU,
             "L1 reference feedforward requires NX == NU (a square predictor). The "
-            "general non-square feedforward gain k_g = -(C (I - A_m)^{-1} B)^{-1} is "
+            "general non-square feedforward gain k_g = (C (I - A_m)^{-1} B)^{-1} is "
             "not yet implemented");
 
 public:
@@ -48,12 +48,13 @@ public:
 
     static expected<l1_controller, l1_error> create(const config_type& cfg, Filter filter)
     {
-        if(!detail::valid_theta_bounds(cfg))
-            return unexpected(l1_error::invalid_parameter_bounds);
-        auto k_r = compute_k_r(cfg);
+        config_type checked = cfg;
+        if(const auto refusal = detail::refused_l1_config(checked))
+            return unexpected(*refusal);
+        auto k_r = detail::l1_feedforward_gain(checked);
         if(!k_r.has_value())
             return unexpected(k_r.error());
-        return l1_controller{cfg, std::move(filter), *std::move(k_r)};
+        return l1_controller{checked, std::move(filter), *std::move(k_r)};
     }
 
     // The cycle is classified before any member is written, so a rejected cycle leaves every member bitwise unchanged.
@@ -67,7 +68,7 @@ public:
         if(const auto step = check_step(x, r); !step)
             return unexpected(latch_health(step.error()));
 
-        auto next_x_hat = propagate(m_cfg.predictor_model, m_x_hat, (m_u_prev + m_sigma_hat).eval());
+        auto next_x_hat = predicted_state();
         if(!next_x_hat.allFinite())
             return unexpected(l1_step_error::non_finite_result);
 
@@ -95,8 +96,6 @@ public:
 
     const state_type& tracking_error() const { return m_x_tilde; }
 
-    const input_type& theta() const { return m_sigma_hat; }
-
     // Latches until reset and never downgrades; a cycle rejected on its arguments mutates nothing and does not set it.
     l1_health health() const { return m_health; }
 
@@ -108,10 +107,12 @@ public:
         m_u_prev = input_type::Zero();
         m_filter.reset();
         m_health = l1_health::ok;
+        m_first_step = true;
     }
 
 private:
     Filter m_filter;
+    bool m_first_step;
     config_type m_cfg;
     state_type m_x_hat;
     l1_health m_health;
@@ -122,6 +123,7 @@ private:
 
     l1_controller(const config_type& cfg, Filter filter, Matrix<Scalar, NU, NU> k_r)
         : m_filter{std::move(filter)}
+        , m_first_step{true}
         , m_cfg{cfg}
         , m_x_hat{cfg.x_hat_0}
         , m_health{l1_health::ok}
@@ -167,25 +169,17 @@ private:
         m_sigma_hat = next_sigma_hat;
         m_filter = std::move(next_filter);
         m_u_prev = u_filtered;
+        m_first_step = false;
         if(projection_substituted_non_finite)
             note_health(l1_health::projection_clamped_non_finite);
     }
 
-    // K_r inverts the predictor DC gain (I - A_m)^{-1} B, so the steady state tracks the reference.
-    static expected<Matrix<Scalar, NU, NU>, l1_error> compute_k_r(const config_type& cfg)
+    // x_hat_0 is the estimate at the first call, which no command precedes, so it is compared with x unpropagated.
+    state_type predicted_state() const
     {
-        auto i_minus_a = (Matrix<Scalar, NX, NX>::Identity() - cfg.predictor_model.A).eval();
-        auto lu_ima = i_minus_a.fullPivLu();
-        if(!lu_ima.isInvertible())
-            return unexpected(l1_error::singular_predictor);
-        Matrix<Scalar, NX, NU> dc_gain = lu_ima.solve(cfg.predictor_model.B);
-        auto lu_dc = dc_gain.fullPivLu();
-        if(!lu_dc.isInvertible() || !dc_gain.allFinite())
-            return unexpected(l1_error::singular_dc_gain);
-        Matrix<Scalar, NU, NU> k_r = lu_dc.solve(Matrix<Scalar, NU, NU>::Identity());
-        if(!k_r.allFinite())
-            return unexpected(l1_error::non_finite_gain);
-        return k_r;
+        if(m_first_step)
+            return m_x_hat;
+        return propagate(m_cfg.predictor_model, m_x_hat, (m_u_prev + m_sigma_hat).eval());
     }
 };
 

@@ -48,7 +48,7 @@ TEST_CASE("MIMO MRAC default config carries a zero reference model", "[mrac][mim
 TEST_CASE("MIMO MRAC construction and accessors", "[mrac][mimo]")
 {
     auto cfg = make_mimo_config();
-    ctrlpp::mrac_controller<double, 2, 2> ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrlpp::mrac_controller<double, 2, 2>::create(cfg));
 
     REQUIRE(ctrl.theta_x().norm() < 1e-15);
     REQUIRE(ctrl.theta_r().norm() < 1e-15);
@@ -59,7 +59,7 @@ TEST_CASE("MIMO MRAC construction and accessors", "[mrac][mimo]")
 TEST_CASE("MIMO MRAC tracks 2D step reference", "[mrac][mimo]")
 {
     auto cfg = make_mimo_config();
-    ctrlpp::mrac_controller<double, 2, 2> ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrlpp::mrac_controller<double, 2, 2>::create(cfg));
 
     Mat2 A_p;
     A_p << 0.8, 0.1,
@@ -85,7 +85,7 @@ TEST_CASE("MIMO MRAC tracks 2D step reference", "[mrac][mimo]")
 TEST_CASE("MIMO MRAC evaluate returns 2D control vector", "[mrac][mimo]")
 {
     auto cfg = make_mimo_config();
-    ctrlpp::mrac_controller<double, 2, 2> ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrlpp::mrac_controller<double, 2, 2>::create(cfg));
 
     Vec2 x = Vec2::Zero();
     Vec2 r;
@@ -106,7 +106,7 @@ TEST_CASE("MIMO dead-zone prevents adaptation below threshold", "[mrac][mimo]")
     cfg.gamma_r = 0.3 * Mat2::Identity();
     cfg.robustification.threshold = 100.0;
 
-    ctrl_t ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrl_t::create(cfg));
 
     Mat2 A_p;
     A_p << 0.8, 0.1,
@@ -138,7 +138,7 @@ TEST_CASE("MIMO sigma-modification bounds parameters", "[mrac][mimo]")
     cfg.gamma_r = 0.3 * Mat2::Identity();
     cfg.robustification.sigma = 0.01;
 
-    ctrl_t ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrl_t::create(cfg));
 
     Mat2 A_p;
     A_p << 0.8, 0.1,
@@ -172,7 +172,7 @@ TEST_CASE("MIMO e-modification bounds parameters", "[mrac][mimo]")
     cfg.gamma_r = 0.3 * Mat2::Identity();
     cfg.robustification.delta = 0.01;
 
-    ctrl_t ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrl_t::create(cfg));
 
     Mat2 A_p;
     A_p << 0.8, 0.1,
@@ -200,7 +200,7 @@ TEST_CASE("MIMO e-modification bounds parameters", "[mrac][mimo]")
 TEST_CASE("MIMO MRAC reset restores initial state", "[mrac][mimo]")
 {
     auto cfg = make_mimo_config();
-    ctrlpp::mrac_controller<double, 2, 2> ctrl(cfg);
+    auto ctrl = ctrlpp::test::constructed(ctrlpp::mrac_controller<double, 2, 2>::create(cfg));
 
     Mat2 A_p;
     A_p << 0.8, 0.1,

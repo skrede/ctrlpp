@@ -374,16 +374,17 @@ Gaussian to sample.
 `pid` validates its configuration on channel 1: `pid::create`,
 `pid::set_params` and `pid::set_integral` refuse a value that cannot work with a
 `pid_config_error` and leave the controller untouched. `create` is its only
-construction path; the constructor is private.
+construction path; the constructor is private. The adaptive controllers do the
+same: `mrac_controller::create` and `l1_controller::create` refuse a non-finite
+or indefinite configuration with an `mrac_error` or an `l1_error`.
 
 Not on channel 1: `predict` on those seven estimator types (the two unscented
 filters' `predict` latches `health()` on what it produced, but refuses nothing);
-the construction of `mrac_controller` and of `luenberger_observer`, the `reset`
-of both adaptive controllers and of the observer, `luenberger_observer::set_gain`
+the construction of `luenberger_observer`, the `reset`
+of the observer, `luenberger_observer::set_gain`
 and `set_model`, and `kalman_filter::set_model`, through which a non-finite value
 enters silently and is caught only by the next step's rejection, and by the
-`health()` latch when it seeds the carried state; the rest of `l1_controller`'s configuration, since its
-`create` checks only the filter design and the predictor's DC-gain inversion;
+`health()` latch when it seeds the carried state;
 `ekf_config::numerical_eps`, whose own domain condition (finite and strictly
 positive, since the central-difference stencil divides by it) is not checked at
 construction; the remaining configuration fields of the quaternion filters,

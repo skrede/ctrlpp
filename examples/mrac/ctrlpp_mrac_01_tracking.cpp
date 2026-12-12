@@ -23,7 +23,13 @@ int main()
     cfg.gamma_x << 0.5;
     cfg.gamma_r << 0.5;
 
-    controller ctrl(cfg);
+    auto made = controller::create(cfg);
+    if(!made.has_value())
+    {
+        std::cerr << "invalid MRAC configuration\n";
+        return 1;
+    }
+    auto& ctrl = *made;
 
     constexpr double a_p = 0.8;
     constexpr double b_p = 0.5;

@@ -24,7 +24,8 @@ enum class pid_health
 };
 
 // create and set_params test the first fourteen in declaration order and report the first that fails.
-// A condition on a gain reads the internal parallel gains: in ISA form kp/Ti and kp*Td.
+// A condition on a gain reads the internal parallel gains: in ISA form kp/Ti and kp*Td. The last is
+// set_integral's, and set_params's when the integral that keeps the output continuous is not finite.
 enum class pid_config_error
 {
     non_finite_gain,

@@ -40,7 +40,13 @@ int main()
     mrac_cfg.gamma_x(0, 0) = 5.0;
     mrac_cfg.gamma_r(0, 0) = 5.0;
 
-    ctrlpp::mrac_controller<double> mrac_ctrl(mrac_cfg);
+    auto mrac_result = ctrlpp::mrac_controller<double>::create(mrac_cfg);
+    if(!mrac_result.has_value())
+    {
+        std::cerr << "invalid MRAC configuration\n";
+        return 1;
+    }
+    auto& mrac_ctrl = *mrac_result;
 
     constexpr double a_p = 0.8;
     constexpr double b_p = 0.5;

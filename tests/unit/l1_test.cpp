@@ -119,7 +119,6 @@ TEST_CASE("l1 diagnostic accessors return expected types", "[l1]")
     REQUIRE(ctrl.x_hat().size() == 1);
     REQUIRE(ctrl.sigma_hat().size() == 1);
     REQUIRE(ctrl.tracking_error().size() == 1);
-    REQUIRE(ctrl.theta().size() == 1);
 }
 
 TEST_CASE("l1 reset restores initial state", "[l1]")

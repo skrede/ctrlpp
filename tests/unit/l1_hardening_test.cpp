@@ -283,9 +283,111 @@ TEST_CASE("L1 create accepts equal finite bounds, and the projection pins the es
     auto cfg = make_siso_config();
     cfg.theta_min << 0.5;
     cfg.theta_max << 0.5;
+    cfg.sigma_hat_0 << 0.5;
     auto ctrl = make_siso_controller(cfg, 15.0, 100.0);
     REQUIRE(ctrl.evaluate(vec1(0.5), vec1(1.0)).has_value());
     CHECK(ctrl.sigma_hat()(0) == 0.5);
+}
+
+TEST_CASE("L1 create refuses an initial estimate outside the projection bounds", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    for(const double sigma : {10.5, -10.5, not_a_number, infinity})
+    {
+        CAPTURE(sigma);
+        cfg.sigma_hat_0 << sigma;
+        CHECK(refusal_by_cutoff(cfg) == ctrlpp::l1_error::invalid_initial_estimate);
+        CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_initial_estimate);
+    }
+    cfg.sigma_hat_0 << 10.0;
+    CHECK(ctrlpp::l1_controller<double>::create(cfg, 15.0, 100.0).has_value());
+
+    // The default bounds are infinite, so an infinite estimate lies within them and is refused for not being finite.
+    const ctrlpp::l1_config<double, 1, 1> defaults{};
+    cfg.theta_min = defaults.theta_min;
+    cfg.theta_max = defaults.theta_max;
+    for(const double sigma : {infinity, -infinity, not_a_number})
+    {
+        CAPTURE(sigma);
+        cfg.sigma_hat_0 << sigma;
+        CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_initial_estimate);
+    }
+}
+
+TEST_CASE("L1 create refuses an adaptation gain that is not symmetric positive semi-definite", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    for(const double gamma : {not_a_number, infinity, -1.0})
+    {
+        CAPTURE(gamma);
+        cfg.gamma << gamma;
+        CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::invalid_adaptation_gain);
+    }
+
+    ctrlpp::l1_config<double, 2, 2> mimo{};
+    mimo.predictor_model.A = 0.9 * ctrlpp::Matrix<double, 2, 2>::Identity();
+    mimo.predictor_model.B = 0.5 * ctrlpp::Matrix<double, 2, 2>::Identity();
+    mimo.gamma << 2.0, 1.0, 0.0, 2.0;
+    CHECK(refusal_by_filter(mimo) == ctrlpp::l1_error::invalid_adaptation_gain);
+    mimo.gamma << 1.0, 2.0, 2.0, 1.0;
+    CHECK(refusal_by_filter(mimo) == ctrlpp::l1_error::invalid_adaptation_gain);
+
+    // Rounding drift between the triangles is accepted and symmetrized.
+    mimo.gamma << 2.0, 1.0, std::nextafter(1.0, 2.0), 2.0;
+    CHECK(ctrlpp::l1_controller<double, 2, 2>::create(mimo, low_pass_filter<2>(15.0, 100.0)).has_value());
+}
+
+TEST_CASE("L1 create refuses a non-finite initial state or predictor model", "[l1][hardening][error]")
+{
+    auto cfg = make_siso_config();
+    cfg.x_hat_0 << not_a_number;
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::non_finite_initial_state);
+
+    cfg = make_siso_config();
+    cfg.predictor_model.A << not_a_number;
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::non_finite_predictor_model);
+    cfg = make_siso_config();
+    cfg.predictor_model.B << infinity;
+    CHECK(refusal_by_filter(cfg) == ctrlpp::l1_error::non_finite_predictor_model);
+}
+
+// x_hat_0 is the estimate at the first call. With the plant equal to the
+// predictor, no uncertainty and the predictor seeded with the true state, the
+// two run the same arithmetic, so nothing is ever estimated.
+TEST_CASE("L1 predictor seeded with the true state predicts it exactly from the first call", "[l1][hardening][precision]")
+{
+    auto cfg = make_siso_config();
+    cfg.x_hat_0 << 10.0;
+    auto ctrl = make_siso_controller(cfg, 15.0, 100.0);
+    double x = 10.0;
+    for(int k = 0; k < 200; ++k)
+    {
+        CAPTURE(k);
+        auto u = ctrlpp::test::commanded(ctrl.evaluate(vec1(x), vec1(10.0)));
+        REQUIRE(ctrl.tracking_error()[0] == 0.0);
+        REQUIRE(ctrl.sigma_hat()[0] == 0.0);
+        x = cfg.predictor_model.A(0, 0) * x + cfg.predictor_model.B(0, 0) * (u[0] + 0.0);
+    }
+}
+
+// The L1 steady state under a constant matched disturbance d is closed-form:
+// the estimate converges to d, the command to K_r r - d, and the state to r,
+// since the filter has unit DC gain and K_r inverts the predictor's.
+TEST_CASE("L1 rejects a constant matched disturbance and settles on the reference", "[l1][hardening][convergence]")
+{
+    auto cfg = make_siso_config();
+    cfg.gamma << 1.0;
+    auto ctrl = make_siso_controller(cfg, 5.0, 100.0);
+    constexpr double d = 0.3;
+    constexpr double r = 1.0;
+    double x = 0.0;
+    for(int k = 0; k < 5000; ++k)
+    {
+        auto u = ctrlpp::test::commanded(ctrl.evaluate(vec1(x), vec1(r)));
+        x = cfg.predictor_model.A(0, 0) * x + cfg.predictor_model.B(0, 0) * (u[0] + d);
+    }
+    CHECK(std::abs(x - r) <= 1e-12);
+    CHECK(std::abs(ctrl.sigma_hat()[0] - d) <= 1e-12);
 }
 
 TEST_CASE("L1 NaN state is rejected without touching the adaptation",
@@ -427,8 +529,8 @@ TEST_CASE("L1 first cycle from rest is the feedforward gain through the filter's
         auto ctrl = make_siso_controller(cfg, cutoff_hz, 100.0);
 
         // Everything the first cycle computes is an exact product of zero: the
-        // predictor propagates a zero state with a zero command and a zero
-        // estimate, the prediction error is zero minus the supplied zero state,
+        // predictor holds its zero initial estimate, the prediction error is
+        // zero minus the supplied zero state,
         // and the adaptation increment is the gain times a zero. The estimate
         // is therefore exactly zero -- not near zero -- and the raw command is
         // exactly the feedforward gain times the unit reference. The filter has
@@ -441,8 +543,8 @@ TEST_CASE("L1 first cycle from rest is the feedforward gain through the filter's
 
         CHECK(ctrl.sigma_hat()[0] == 0.0);
         CHECK(u[0] == b0 * k_r);
-        // The predictor propagated a zero state with a zero command, so it is
-        // still exactly at rest and the prediction error is exactly zero.
+        // The predictor held its zero initial estimate, so it is still exactly
+        // at rest and the prediction error is exactly zero.
         CHECK(ctrl.x_hat()[0] == 0.0);
         CHECK(ctrl.tracking_error()[0] == 0.0);
     }
@@ -455,7 +557,7 @@ TEST_CASE("L1 known sigma_hat after one step", "[l1][hardening][precision]")
     auto ctrl = make_siso_controller(cfg, 15.0, 100.0);
 
     // Step 1: x=0, r=1
-    // x_hat = A_m*0 + B*(0+0) = 0
+    // x_hat = x_hat_0 = 0
     // x_tilde = x_hat - x = 0 - 0 = 0
     // sigma_hat -= gamma * B^T * x_tilde = 0
     // sigma_hat clamped to [-10, 10] => 0

@@ -116,13 +116,8 @@ positive semidefinite `Q` or `P0` is still accepted. The refusals are listed in
   `predict` judges what it produced and latches `non_finite_estimate` as soon as
   it returns.
 - **The configuration and reset paths that are not fallible.**
-  `mrac_controller`'s constructor and the `reset` of both adaptive controllers
-  take their values unchecked, and `l1_controller::create` checks only the
-  filter design (`invalid_filter_config`) and the predictor's DC-gain
-  inversion, so a non-finite initial parameter matrix, adaptation estimate or
-  reference model still enters through them. `luenberger_observer`'s
-  constructor, `set_gain`, `set_model` and `reset`, and
-  `kalman_filter::set_model`, likewise assign what they are given. A value
+  `luenberger_observer`'s constructor, `set_gain`, `set_model` and `reset`,
+  and `kalman_filter::set_model`, assign what they are given. A value
   that seeds the carried state, such as an initial parameter matrix, is refused
   by the next step, which latches the type's `health()` query, which is what
   that query exists for. A value the step only multiplies by, such as an
@@ -132,7 +127,10 @@ positive semidefinite `Q` or `P0` is still accepted. The refusals are listed in
   and `set_integral` refuse a non-finite or contradictory value with a
   `pid_config_error`, and `freeze_integral` and `reset` take no value that
   could be non-finite. `create` is its only construction path; the
-  constructor is private.
+  constructor is private. So are `mrac_controller::create` and
+  `l1_controller::create`, which refuse a non-finite or indefinite
+  configuration with an `mrac_error` or an `l1_error`; the `reset` of either
+  restores the values its `create` accepted.
 - **`l1_controller`'s projection, in one specific case.** The elementwise clamp
   propagates a `NaN` unchanged, but it *replaces* an infinity with the configured
   bound whenever that bound is finite -- so a finite, in-range command can come

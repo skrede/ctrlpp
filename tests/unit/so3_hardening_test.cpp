@@ -65,6 +65,12 @@ constexpr int so3_exp_norm_ops = 18;
 // scaling of the component -- sixteen in total.
 constexpr int so3_exp_log_roundtrip_ops = 16;
 
+// Rounded operations from an axis-aligned rotation vector, whose norm and half
+// angle are exact, to one quaternion coefficient: one cosine or sine, one
+// division by the unit norm, the quaternion's norm (four squares, three sums,
+// one square root = eight) and the division by it -- eleven.
+constexpr int so3_exp_axis_ops = 11;
+
 }
 
 // ── SO(3) hardening ────────────────────────────────────────────────────────────
@@ -326,5 +332,44 @@ TEST_CASE("SO3 exponential remains a finite unit rotation at extreme finite scal
         REQUIRE(q.coeffs().allFinite());
         REQUIRE(std::abs(q.norm() - 1.0F)
                 <= static_cast<float>(so3_exp_norm_ops) * eps);
+    }
+}
+
+// The references are cos(theta/2) and sin(theta/2) to 20 digits (mpmath at 40
+// digits); a reduction by a rounded 4 pi misses them by 41 eps at 1e3 rad and
+// by 1.6e-9 at 1e8 rad.
+TEST_CASE("SO3 exponential of a large angle is accurate to the last few bits", "[so3][hardening][precision]")
+{
+    struct reference
+    {
+        double angle;
+        double w;
+        double x;
+    };
+    for(auto const& [angle, w, x] : {reference{1e3, -0.88384927343147796217, -0.46777180532247612632},
+                                     reference{1e8, 0.56418742924860947584, 0.82564674327332344716}})
+    {
+        CAPTURE(angle);
+        auto const q = ctrlpp::so3::exp(ctrlpp::Vector<double, 3>{angle, 0.0, 0.0});
+        CHECK_THAT(q.w(), WithinAbs(w, so3_exp_axis_ops * so3_eps));
+        CHECK_THAT(q.x(), WithinAbs(x, so3_exp_axis_ops * so3_eps));
+        CHECK(q.y() == 0.0);
+        CHECK(q.z() == 0.0);
+    }
+}
+
+TEST_CASE("SO3 exponential of a non-finite rotation vector is the all-NaN quaternion", "[so3][hardening][negative]")
+{
+    for(double const bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        for(Eigen::Index component = 0; component < 3; ++component)
+        {
+            ctrlpp::Vector<double, 3> phi = ctrlpp::Vector<double, 3>::Zero();
+            phi[component] = bad;
+            CAPTURE(bad, component);
+            auto const q = ctrlpp::so3::exp(phi);
+            CHECK(std::isnan(q.w()));
+            CHECK(q.vec().array().isNaN().all());
+        }
     }
 }

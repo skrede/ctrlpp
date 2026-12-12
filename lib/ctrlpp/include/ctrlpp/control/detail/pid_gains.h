@@ -30,7 +30,8 @@ struct pid_gains
 // kb multiplies the saturation error (output units) into the integrator rate (output per time), so it is
 // 1/Tt with the tracking time Tt = sqrt(Ti*Td) = sqrt(kd/ki) in parallel gains, or Ti = kp/ki without
 // derivative action. A pure-I channel has no tracking time, so create refuses its default.
-// @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Ch. 3
+// @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Sec. 3.5, p. 80 (Tt = sqrt(Ti*Td))
+// @cite visioli2006 -- Visioli, "Practical PID Control", 2006, Sec. 3.3.3, Eq. (3.4), p. 39 (Tt = Ti)
 template <typename Scalar, std::size_t NY>
 Scalar default_back_calc_gain(const pid_gains<Scalar, NY>& gains, Eigen::Index i)
 {
@@ -55,7 +56,7 @@ Vector<Scalar, NY> back_calc_gains(const pid_config<Scalar, NY, Policies...>& cf
 }
 
 // The default derivative filter time constant is Tf = Td/N, which is kd/(kp*n) in parallel gains.
-// @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Ch. 3
+// @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Sec. 3.3, p. 73
 template <typename Scalar, std::size_t NY, typename... Policies>
 Vector<Scalar, NY> derivative_filter_times(const pid_config<Scalar, NY, Policies...>& cfg, const pid_gains<Scalar, NY>& gains)
 {
@@ -98,7 +99,8 @@ bool zero_or_same_sign(Scalar a, Scalar b)
 // Ti = kp/ki and Td = kd/kp in Tt = sqrt(Ti*Td) are both positive exactly when the nonzero gains share a
 // sign, and a pure-I channel has neither. Without integral action the default kb = 0 is the limit of an
 // infinite tracking time: there is no integrator to drive.
-// @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Ch. 3
+// @cite astrom2006 -- Astrom & Hagglund, "Advanced PID Control", 2006, Sec. 3.5, p. 80
+// @cite visioli2006 -- Visioli, "Practical PID Control", 2006, Sec. 3.3.3, Eq. (3.4), p. 39
 template <typename Scalar, std::size_t NY>
 bool default_tracking_time_exists(const pid_gains<Scalar, NY>& gains, Eigen::Index i)
 {

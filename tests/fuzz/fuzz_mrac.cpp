@@ -48,7 +48,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     cfg.theta_r_0(0, 0) = theta_r0;
     cfg.robustification.threshold = 0.01;
 
-    MracType mrac(cfg);
+    auto made = MracType::create(cfg);
+    if(!made)
+        return 0;
+    auto& mrac = *made;
 
     Eigen::Matrix<double, 1, 1> x;
     Eigen::Matrix<double, 1, 1> r;

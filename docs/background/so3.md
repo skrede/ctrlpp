@@ -131,8 +131,9 @@ $$
 In ctrlpp, below $\theta = 10^{-7}$ both parts take their Taylor series,
 $\cos(\theta/2) \approx 1 - \theta^2/8$ and $\sin(\theta/2)/\theta \approx 1/2 - \theta^2/48$,
 so the small-angle quaternion is plain arithmetic and does not depend on the platform's math library.
-Above it the angle is reduced modulo $4\pi$, the period of the quaternion, and
-the result is normalized.
+Above it the half angle goes to the math library's cosine and sine unreduced, since
+the library reduces it by an exact $\pi$; only an angle whose norm overflows is
+reduced modulo $4\pi$, the period of the quaternion. The result is normalized.
 
 ## Logarithmic Map
 

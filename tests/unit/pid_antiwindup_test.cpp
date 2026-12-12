@@ -345,6 +345,36 @@ TEMPLATE_TEST_CASE("back_calc refuses a negative explicit kb", "[pid][siso][anti
     require_back_calc_step(back_calc_first_step<Scalar>(Scalar{1}, ki, Scalar{0}, Scalar{1}, meas), expected);
 }
 
+// In saturation the integrator follows I(k+1) = (1 - kb dt) I(k) + ..., so an uncapped kb dt = 1.5 resets past the
+// limit and leaves the command on the wrong side, and 2.5 chatters rail to rail. With the factor capped at one the
+// integrator absorbs the whole excess each cycle and the command holds the limit, as a constant error of 5 asks.
+TEMPLATE_TEST_CASE("back_calc caps the per-cycle tracking factor at the deadbeat reset",
+    "[pid][siso][anti-windup][backcalc]", float, double)
+{
+    using Scalar = TestType;
+    using AwPid = ctrlpp::pid<Scalar, 1, ctrlpp::anti_windup<ctrlpp::back_calc>>;
+    using vector_t = typename AwPid::vector_t;
+    const Scalar dt = static_cast<Scalar>(0.01);
+    for(const Scalar kb : {Scalar{100}, Scalar{150}, Scalar{250}, Scalar{1000}})
+    {
+        CAPTURE(kb);
+        typename AwPid::config_type cfg{};
+        cfg.kp = vector_t::Constant(Scalar{1});
+        cfg.ki = vector_t::Constant(Scalar{1});
+        cfg.output_min = vector_t::Constant(Scalar{-1});
+        cfg.output_max = vector_t::Constant(Scalar{1});
+        cfg.template policy<ctrlpp::anti_windup<ctrlpp::back_calc>>().kb = {kb};
+        auto controller = ctrlpp::test::constructed(AwPid::create(cfg));
+        for(std::int32_t k = 0; k < 400; ++k)
+        {
+            CAPTURE(k);
+            REQUIRE(ctrlpp::test::commanded(controller.compute(vector_t::Constant(Scalar{5}), vector_t::Zero(), dt))[0] == Scalar{1});
+        }
+        const Scalar excess = Scalar{1} - (Scalar{5} + controller.integral()[0]);
+        REQUIRE_THAT(static_cast<double>(excess), WithinAbs(0.0, static_cast<double>(integral_reconstruction_tol(Scalar{5}))));
+    }
+}
+
 // Without integral action the default kb = sqrt(ki/kd) is sqrt(+-0) = +-0, the limit of an infinite tracking time:
 // there is no integrator to drive, so the channel runs exactly as it would without anti-windup.
 TEMPLATE_TEST_CASE("back_calc keeps a zero default kb on a mixed-sign channel without integral action",
