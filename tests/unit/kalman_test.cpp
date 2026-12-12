@@ -7,10 +7,11 @@
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
+#include <Eigen/QR>
 #include <Eigen/Eigenvalues>
 
 #include <cmath>
-
+#include <cstdint>
 
 // Helper: constant velocity model
 // State: [position, velocity], input: acceleration, output: position
@@ -255,4 +256,54 @@ TEST_CASE("kalman filter concept satisfaction")
     static_assert(ctrlpp::ObserverPolicy<ctrlpp::kalman_filter<double, 2, 1, 1>>);
     static_assert(ctrlpp::CovarianceObserver<ctrlpp::kalman_filter<double, 2, 1, 1>>);
     CHECK(true);
+}
+
+TEST_CASE("kalman filter predict leaves an exactly symmetric covariance")
+{
+    ctrlpp::discrete_state_space<double, 3, 1, 1> sys;
+    sys.A << 0.9, 0.31, -0.07, -0.13, 1.01, 0.23, 0.05, -0.17, 0.97;
+    sys.B << 0.0, 0.1, 0.0;
+    sys.C << 1.0, 0.0, 0.0;
+    sys.D << 0.0;
+    Eigen::Matrix<double, 3, 3> L;
+    L << 1.3, 0.0, 0.0, -0.7, 0.9, 0.0, 0.4, 0.21, 0.6;
+    const Eigen::Matrix<double, 3, 3> P0 = L * L.transpose();
+    Eigen::Matrix<double, 1, 1> R;
+    R << 0.5;
+    auto kf = ctrlpp::test::constructed(
+            ctrlpp::kalman_filter<double, 3, 1, 1>::create(sys, {.Q = Eigen::Matrix<double, 3, 3>::Identity() * 0.01, .R = R, .x0 = Eigen::Vector3d::Zero(), .P0 = P0}));
+
+    for(std::int32_t i = 0; i < 20; ++i)
+    {
+        kf.predict(Eigen::Matrix<double, 1, 1>::Zero());
+        CAPTURE(i, kf.covariance());
+        REQUIRE((kf.covariance().array() == kf.covariance().transpose().array()).all());
+    }
+}
+
+// The NIS comes from the pivoted QR of S' that solves the gain, not from a second factorization.
+TEST_CASE("kalman filter reports the NIS from the factorization that solves its gain")
+{
+    ctrlpp::discrete_state_space<double, 3, 1, 3> sys;
+    sys.A << 0.9, 0.31, -0.07, -0.13, 1.01, 0.23, 0.05, -0.17, 0.97;
+    sys.B << 0.0, 0.1, 0.0;
+    sys.C << 1.0, 0.3, -0.2, 0.1, 1.0, 0.4, -0.5, 0.2, 1.0;
+    sys.D.setZero();
+    Eigen::Matrix<double, 3, 3> L;
+    L << 1.3, 0.0, 0.0, -0.7, 0.9, 0.0, 0.4, 0.21, 0.6;
+    Eigen::Matrix<double, 3, 3> R;
+    R << 0.3, 0.05, -0.02, 0.05, 0.25, 0.01, -0.02, 0.01, 0.2;
+    auto kf = ctrlpp::test::constructed(
+            ctrlpp::kalman_filter<double, 3, 1, 3>::create(sys, {.Q = Eigen::Matrix<double, 3, 3>::Identity() * 0.01, .R = R, .x0 = Eigen::Vector3d::Zero(), .P0 = L * L.transpose()}));
+    kf.predict(Eigen::Matrix<double, 1, 1>::Zero());
+
+    const Eigen::Matrix<double, 3, 3> P = kf.covariance();
+    const Eigen::Vector3d z{0.7, -1.1, 0.4};
+    const Eigen::Vector3d innovation = (z - sys.C * kf.state()).eval();
+    const Eigen::Matrix<double, 3, 3> S = (sys.C * P * sys.C.transpose() + R).eval();
+    const double expected = innovation.dot(S.transpose().colPivHouseholderQr().solve(innovation));
+
+    REQUIRE(kf.update(z).has_value());
+    REQUIRE((kf.innovation().array() == innovation.array()).all());
+    CHECK(kf.nis() == expected);
 }

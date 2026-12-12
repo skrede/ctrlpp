@@ -76,11 +76,20 @@ about causality). Each matrix is checked for finiteness, then for symmetry, then
 | `filter_error::asymmetric_initial_covariance` | `P0`'s asymmetry exceeds the rounding bound | there is no Gaussian prior with an asymmetric covariance |
 | `filter_error::indefinite_initial_covariance` | `P0` has an eigenvalue below `-floor` | there is no Gaussian prior with an indefinite covariance |
 
-The bound is `max(N eps max|M_ij|, N denorm_min)` for both checks. As a
-definiteness floor it is the order of the symmetric eigensolver's backward
-error, so an eigenvalue within it of zero is indistinguishable from zero; the
-absolute term keeps it from underflowing to zero for a subnormal-scale matrix.
-An asymmetry `max|M_ij - M_ji|` within it is rounding drift: the matrix is
+The definiteness floor is `max(N eps max|M_ij|, N denorm_min)`, the order of
+the symmetric eigensolver's backward error, so an eigenvalue within it of zero
+is indistinguishable from zero; the absolute term keeps it from underflowing to
+zero for a subnormal-scale matrix. The asymmetry bound is
+per pair, `sqrt(eps) sqrt(|M_ii| |M_jj|) + max(N eps max|M_kl|, N denorm_min)`:
+a matrix computed as a congruence `J P J'`, such as a covariance carried to
+other coordinates or `G Qc G'`, can leave its triangles apart by far more than
+`N eps` of its scale, and that rounding follows the pair's own variances, so a
+pair counts as agreeing when it agrees to half the working digits of
+`sqrt(M_ii M_jj)`. A large variance elsewhere in the matrix does not widen the
+bound of a pair of small ones. Half the working digits is about `3.5e-4` in
+`float`, so there a congruence of a `P` whose condition number is above about
+`1e3` has no symmetric digits left and can be refused. When every pair's
+asymmetry `|M_ij - M_ji|` is within its bound, the asymmetry is rounding drift: the matrix is
 accepted, the filter stores its symmetrized form (each differing pair replaced
 by its midpoint), and the definiteness verdict is taken on that symmetrized
 matrix. This is the same rule every filter in the estimation module applies: a
@@ -118,7 +127,7 @@ Propagates the state through the dynamics model, `x = f(x, u)`, and the covarian
 ctrlpp::expected<void, ekf_update_error> update(const output_vector_t& z);
 ```
 
-Incorporates a measurement. The innovation is `z - h(x)` at the predicted state; the measurement Jacobian `H` is `measurement.jacobian(x)` when `differentiable_measurement` is satisfied and central differences otherwise. Then `S = HPH' + R`, the gain `K = PH'S^-1` is solved with a column-pivoting QR factorization of `S` (a division when `NY = 1`), the state becomes `x + K(z - h(x))` and the covariance the Joseph form `(I-KH)P(I-KH)' + KRK'`, symmetrized.
+Incorporates a measurement. The innovation is `z - h(x)` at the predicted state; the measurement Jacobian `H` is `measurement.jacobian(x)` when `differentiable_measurement` is satisfied and central differences otherwise. Then `S = HPH' + R`, the gain `K = PH'S^-1` is solved with a column-pivoting QR factorization of `S'` (a division when `NY = 1`), which also gives the NIS, the state becomes `x + K(z - h(x))` and the covariance the Joseph form `(I-KH)P(I-KH)' + KRK'`, symmetrized.
 
 A refused step leaves the state, the covariance, the innovation and the NIS bitwise unchanged, so the caller may retry with the next sample. The first three causes are checked before anything is computed; the fourth is checked on the computed result, which is then discarded. Each cause is an exact domain condition, not a tuning preference.
 
@@ -155,7 +164,7 @@ const output_vector_t& innovation() const;
 Scalar nis() const;
 ```
 
-Returns the normalized innovation squared of the last committed update, `innovation' S^-1 innovation` with `S = HPH' + R` formed from the predicted covariance and solved with a column-pivoting QR factorization. For a consistent filter on a mildly nonlinear model it is approximately chi-square distributed with `NY` degrees of freedom. It is zero before the first update.
+Returns the normalized innovation squared of the last committed update, `innovation' S^-1 innovation` with `S = HPH' + R` formed from the predicted covariance and solved with the factorization the gain used. For a consistent filter on a mildly nonlinear model it is approximately chi-square distributed with `NY` degrees of freedom. It is zero before the first update.
 
 ### health
 

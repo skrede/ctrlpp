@@ -1,6 +1,8 @@
 #ifndef HPP_GUARD_CTRLPP_ESTIMATION_DETAIL_KALMAN_STEPS_H
 #define HPP_GUARD_CTRLPP_ESTIMATION_DETAIL_KALMAN_STEPS_H
 
+#include "ctrlpp/estimation/detail/innovation_solve.h"
+
 #include "ctrlpp/estimation/kalman_types.h"
 
 #include "ctrlpp/types.h"
@@ -57,22 +59,16 @@ protected:
 
     void propagate_state(const input_vector_t& u) { m_x = (m_sys.A * m_x + m_sys.B * u).eval(); }
 
-    void propagate_covariance() { m_P = (m_sys.A * m_P * m_sys.A.transpose() + m_Q).eval(); }
+    void propagate_covariance() { m_P = detail::symmetrize((m_sys.A * m_P * m_sys.A.transpose() + m_Q).eval()); }
 
     void compute_innovation(const output_vector_t& z) { m_innovation = (z - m_sys.C * m_x).eval(); }
 
     meas_cov_matrix_t compute_innovation_covariance() const { return (m_sys.C * m_P * m_sys.C.transpose() + m_R).eval(); }
 
-    Eigen::Matrix<Scalar, nx, ny> compute_kalman_gain(const meas_cov_matrix_t& S) const
+    detail::gain_and_nis_result<Scalar, nx, ny> compute_gain_and_nis(const meas_cov_matrix_t& S) const
     {
-        Eigen::Matrix<Scalar, ny, nx> CP = m_sys.C * m_P;
-        if constexpr(ny == 1)
-            return detail::one_output_gain_transpose(S(0, 0), CP).transpose().eval();
-        else
-        {
-            Eigen::Matrix<Scalar, ny, nx> KT_solved = S.transpose().colPivHouseholderQr().solve(CP);
-            return KT_solved.transpose().eval();
-        }
+        const Eigen::Matrix<Scalar, ny, nx> CP = m_sys.C * m_P;
+        return detail::gain_and_nis(S, CP, m_innovation);
     }
 
     void apply_state_correction(const Eigen::Matrix<Scalar, nx, ny>& K) { m_x = (m_x + K * m_innovation).eval(); }
@@ -83,12 +79,6 @@ protected:
     {
         cov_matrix_t IKC = cov_matrix_t::Identity() - K * m_sys.C;
         m_P = detail::symmetrize((IKC * m_P * IKC.transpose() + K * m_R * K.transpose()).eval());
-    }
-
-    void compute_nis(const meas_cov_matrix_t& S)
-    {
-        output_vector_t Sinv_z = S.colPivHouseholderQr().solve(m_innovation).eval();
-        m_nis_value = (m_innovation.transpose() * Sinv_z)(0, 0);
     }
 };
 

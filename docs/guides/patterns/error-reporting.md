@@ -317,8 +317,11 @@ covariance, whatever the filter does with it, so `filter_error` also carries
 `indefinite_initial_covariance`. Nor is a matrix whose triangles differ by more
 than rounding: `filter_error` carries `asymmetric_process_noise`,
 `asymmetric_measurement_noise` and `asymmetric_initial_covariance` for an
-asymmetry `max|M_ij - M_ji|` beyond the counted bound
-`max(N eps max|M_ij|, N denorm_min)`. An asymmetry within that bound is drift:
+pair whose asymmetry `|M_ij - M_ji|` is beyond its bound
+`sqrt(eps) sqrt(|M_ii| |M_jj|) + max(N eps max|M_kl|, N denorm_min)`, wide
+enough for a covariance computed as a congruence `J P J'` and scaled by the
+pair's own variances, so a large variance elsewhere does not hide a half-filled
+correlation between two small ones. An asymmetry within the bound is drift:
 the matrix is accepted, the filter stores its symmetrized form (each differing
 pair replaced by its midpoint), and the definiteness check runs on that
 symmetrized matrix. Each matrix is checked for finiteness, then for symmetry,
@@ -343,7 +346,8 @@ and `P0`, the order its configuration declares them, with its own
 not the initial state `x0` the other filters take. All three attitude factories,
 `mekf`, `manifold_ukf` and `complementary_filter`, check the initial quaternion
 first: a zero or non-finite norm is `degenerate_quaternion`, and a norm that
-differs from one by more than the rounding bound `max(4 eps, 4 denorm_min)` is
+differs from one by more than the rounding bound `16 eps_float`, counted in
+single-precision epsilons for every scalar, is
 `non_unit_quaternion`, because a rotation quaternion is unit by definition. A
 norm defect within the bound is drift and is normalized away, under the same
 [convention](numerical-behavior.md#rounding-drift-is-accepted-structure-is-refused)

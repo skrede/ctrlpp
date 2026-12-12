@@ -12,6 +12,7 @@
 
 #include <cmath>
 #include <limits>
+#include <algorithm>
 
 namespace ctrlpp::detail
 {
@@ -31,30 +32,53 @@ inline constexpr covariance_faults measurement_noise_faults{
 inline constexpr covariance_faults initial_covariance_faults{
         filter_error::non_finite_initial_covariance, filter_error::asymmetric_initial_covariance, filter_error::indefinite_initial_covariance};
 
+// The rounding of a congruence M = J P J^T is of the scale of |J| |P| |J|^T, which cancellation lifts far
+// above N eps max|M_kl|; for a positive definite P it is at most about N eps sqrt(N) cond(P) sqrt(M_ii M_jj)
+// (@cite higham2002, Sec. 3.1), a scale that follows each pair's own variances and does not change with the
+// units. A pair is drift when it agrees to half the working digits of that scale, which covers cond(P) up
+// to about 1 / (N sqrt(eps)); the one-product term keeps a floor under a pair whose diagonal canceled.
+template <typename Scalar, int N>
+bool within_congruence_drift(const Eigen::Matrix<Scalar, N, N>& M)
+{
+    const Scalar floor = rounding_bound(N, M.cwiseAbs().maxCoeff(), Scalar{1});
+    const Eigen::Matrix<Scalar, N, 1> root_variance = M.diagonal().cwiseAbs().cwiseSqrt();
+    const Eigen::Matrix<Scalar, N, N> bound = std::sqrt(std::numeric_limits<Scalar>::epsilon()) * root_variance * root_variance.transpose();
+    return ((M - M.transpose()).cwiseAbs().array() <= bound.array() + floor).all();
+}
+
 // M is written only when its asymmetry is drift, so an indefinite refusal leaves it symmetrized.
 template <typename Scalar, int N>
 ctrlpp::expected<psd_decomposition_result<Scalar, N>, filter_error> checked_covariance(Eigen::Matrix<Scalar, N, N>& M, const covariance_faults& faults)
 {
     if(!M.allFinite())
         return ctrlpp::unexpected(faults.non_finite);
-    if(!symmetrize_within_drift(M))
+    if(!within_congruence_drift(M))
         return ctrlpp::unexpected(faults.asymmetric);
+    symmetrize_pairs(M);
     auto decomposition = psd_decomposition(M);
     if(!decomposition.psd)
         return ctrlpp::unexpected(faults.indefinite);
     return decomposition;
 }
 
-// factor = 1 covers one working-precision normalization, at most (N / 2 + 2) u, plus this norm's own
-// (N / 2 + 1) u: 7 u within N eps = 8 u for N = 4 (Higham, "Accuracy and Stability of Numerical
-// Algorithms", 2nd ed., 2002, Sec. 3.1).
+// Counted in single-precision epsilons whatever the scalar, so a quaternion formed in float and widened
+// is drift too. Sixteen of them cover a working-precision normalization and a chain of about forty
+// unnormalized compositions of unit rotations in float, and of any length met in practice in double, and
+// stay below the 80 a four-digit literal such as (0.7071, 0.7071, 0, 0) carries.
+template <typename Scalar>
+Scalar unit_quaternion_bound(Scalar factor)
+{
+    const Scalar eps = std::max(std::numeric_limits<Scalar>::epsilon(), static_cast<Scalar>(std::numeric_limits<float>::epsilon()));
+    return factor * Scalar{16} * eps;
+}
+
 template <typename Scalar>
 ctrlpp::expected<void, filter_error> checked_unit_quaternion(const Eigen::Quaternion<Scalar>& q, Scalar factor = Scalar{1})
 {
     const Scalar norm = q.norm();
     if(!(norm > Scalar{0}) || !std::isfinite(norm))
         return ctrlpp::unexpected(filter_error::degenerate_quaternion);
-    if(!(std::abs(norm - Scalar{1}) <= rounding_bound(4, Scalar{1}, factor)))
+    if(!(std::abs(norm - Scalar{1}) <= unit_quaternion_bound(factor)))
         return ctrlpp::unexpected(filter_error::non_unit_quaternion);
     return {};
 }

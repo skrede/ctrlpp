@@ -21,6 +21,7 @@
 #include "ctrlpp/estimation/sigma_points/merwe_sigma_points.h"
 #include "ctrlpp/estimation/sigma_points/sigma_point_strategy.h"
 
+#include "ctrlpp/estimation/detail/innovation_solve.h"
 #include "ctrlpp/estimation/detail/filter_configuration.h"
 
 #include <Eigen/Cholesky>
@@ -101,10 +102,10 @@ public:
         auto z_sigma = compute_measurement_sigma_points(sigma.points);
         auto z_pred = compute_predicted_measurement(sigma.Wm, z_sigma);
         auto [S, Pxz] = compute_innovation_and_cross_covariance(sigma, z_sigma, z_pred);
-        auto K = compute_kalman_gain(Pxz, S);
-
         m_innovation = (z - z_pred).eval();
-        m_nis = (m_innovation.transpose() * S.colPivHouseholderQr().solve(m_innovation))(0, 0);
+        const auto [K, nis] = compute_gain_and_nis(Pxz, S);
+
+        m_nis = nis;
         apply_correction_and_update_covariance(K, S, reduction_base(sigma));
         if(!m_x.allFinite() || !m_P.allFinite() || !m_innovation.allFinite() || !std::isfinite(m_nis))
             return roll_back(previous_x, previous_P, previous_innovation, previous_nis, previous_health);
@@ -279,16 +280,15 @@ private:
     }
 
     // @cite wan2001 -- Wan & van der Merwe, "The Unscented Kalman Filter", 2001, Eq. 7.61
-    Eigen::Matrix<Scalar, nx, ny> compute_kalman_gain(const Eigen::Matrix<Scalar, nx, ny>& Pxz, const meas_cov_matrix_t& S) const
+    detail::gain_and_nis_result<Scalar, nx, ny> compute_gain_and_nis(const Eigen::Matrix<Scalar, nx, ny>& Pxz, const meas_cov_matrix_t& S) const
     {
-        Eigen::Matrix<Scalar, ny, nx> KT;
+        const Eigen::Matrix<Scalar, ny, nx> PxzT = Pxz.transpose();
         if(m_decomposition == gain_decomposition::ldlt)
-            KT = S.ldlt().solve(Pxz.transpose());
-        else if constexpr(ny == 1)
-            KT = detail::one_output_gain_transpose(S(0, 0), Pxz.transpose());
+            return detail::factored_gain_and_nis(S.ldlt(), PxzT, m_innovation);
+        if constexpr(ny == 1)
+            return detail::one_output_gain_and_nis(S(0, 0), PxzT, m_innovation);
         else
-            KT = S.transpose().colPivHouseholderQr().solve(Pxz.transpose());
-        return KT.transpose().eval();
+            return detail::factored_gain_and_nis(S.transpose().colPivHouseholderQr(), PxzT, m_innovation);
     }
 
     // The reduction P - K S K^T equals P - K Pxz^T, so no K R K^T term is added. It starts from the

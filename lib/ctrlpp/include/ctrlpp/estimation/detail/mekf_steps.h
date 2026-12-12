@@ -1,6 +1,8 @@
 #ifndef HPP_GUARD_CTRLPP_ESTIMATION_DETAIL_MEKF_STEPS_H
 #define HPP_GUARD_CTRLPP_ESTIMATION_DETAIL_MEKF_STEPS_H
 
+#include "ctrlpp/estimation/detail/so3_error_state.h"
+
 #include "ctrlpp/estimation/mekf_types.h"
 
 #include "ctrlpp/types.h"
@@ -62,21 +64,21 @@ protected:
         update_state_cache();
     }
 
+    // The error is right (body-frame) multiplicative, q = q_nominal * exp(delta), so it propagates
+    // through exp(-omega_dt) * exp(delta) * exp(omega_dt) = exp(C^T delta): the attitude block is C^T. A
+    // bias error enters, to first order, as exp(omega_dt - dt delta_b) = exp(omega_dt) exp(-dt J_r(omega_dt) delta_b).
     // @cite markley2003 -- Markley, "Attitude Error Representations for Kalman Filtering", 2003
-    // @cite sola2021 -- Sola et al., "A micro Lie theory for state estimation in robotics", 2018
+    // @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, Eq. 143
     void predict_impl(const input_vector_t& omega, Scalar dt)
     {
         Vector<Scalar, 3> omega_corr = omega - m_b.template head<3>();
         Vector<Scalar, 3> omega_dt = (omega_corr * dt).eval();
-        m_q = (m_q * so3::exp(omega_dt)).normalized();
+        const Eigen::Quaternion<Scalar> increment = so3::exp(omega_dt);
+        m_q = (m_q * increment).normalized();
 
-        Eigen::Matrix<Scalar, 3, 3> C = so3::exp(omega_dt).toRotationMatrix();
-
-        // The error is right (body-frame) multiplicative, q = q_nominal * exp(delta), so it propagates
-        // through exp(-omega_dt) * exp(delta) * exp(omega_dt) = exp(C^T delta): the attitude block is C^T.
         cov_matrix_t F = cov_matrix_t::Identity();
-        F.template block<3, 3>(0, 0) = C.transpose();
-        F.template block<3, nb>(0, 3) = -Eigen::Matrix<Scalar, 3, nb>::Identity() * dt;
+        F.template block<3, 3>(0, 0) = increment.toRotationMatrix().transpose();
+        F.template block<3, nb>(0, 3) = -dt * (so3_right_jacobian(omega_dt) * Eigen::Matrix<Scalar, 3, nb>::Identity());
 
         m_P = detail::symmetrize((F * m_P * F.transpose() + m_Q).eval());
         update_state_cache();
@@ -116,18 +118,15 @@ protected:
         return delta_xi;
     }
 
-    // Joseph form, then the reset through the frame-change Jacobian G that the multiplicative correction
-    // makes mandatory.
+    // Joseph form, then the reset of the error covariance into the corrected frame, which the
+    // multiplicative correction makes mandatory.
     // @cite markley2003 -- Markley, "Attitude Error Representations for Kalman Filtering", 2003, Eq. 68
     void update_covariance(const Eigen::Matrix<Scalar, ne, ny>& K, const Matrix<Scalar, NY, NE>& H, const Vector<Scalar, NE>& delta_xi)
     {
         cov_matrix_t IKH = cov_matrix_t::Identity() - K * H;
-        m_P = (IKH * m_P * IKH.transpose() + K * m_R * K.transpose()).eval();
-
-        Vector<Scalar, 3> delta_att = delta_xi.template head<3>();
-        cov_matrix_t G = cov_matrix_t::Identity();
-        G.template block<3, 3>(0, 0) -= Scalar{0.5} * so3::skew(delta_att);
-        m_P = detail::symmetrize((G * m_P * G.transpose()).eval());
+        const cov_matrix_t joseph = IKH * m_P * IKH.transpose() + K * m_R * K.transpose();
+        const Vector<Scalar, 3> delta_att = delta_xi.template head<3>();
+        m_P = detail::reset_error_covariance(joseph, delta_att);
     }
 
     void update_state_cache()

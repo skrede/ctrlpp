@@ -483,7 +483,9 @@ An input that must carry a structural property, such as the symmetry of a
 covariance or the unit norm of a rotation quaternion, is judged by its defect:
 how far it is from having the property.
 The defect is compared with a counted rounding bound `c * N * eps * scale`,
-never below the underflow term `N * denorm_min`.
+never below the underflow term `N * denorm_min`; the subsections below give the
+count for each input, and where a single count does not cover the arithmetic
+that realistically forms it.
 
 - A defect within the bound is **drift**, the residue of the rounded arithmetic
   that formed the input. It is accepted and projected onto the property, and
@@ -501,7 +503,8 @@ order-one prefactor of that count. It
 is a defaulted parameter of the shared helpers, `symmetrize_within_drift` and
 `psd_decomposition` in `ctrlpp/detail/covariance_ops.h` and
 `checked_unit_quaternion` in `ctrlpp/estimation/detail/filter_configuration.h`,
-default 1, and not a field of any configuration. The absolute term is the gradual-underflow part of the
+default 1 (the filters' covariance asymmetry check uses the per-pair bound given
+under Covariances instead), and not a field of any configuration. The absolute term is the gradual-underflow part of the
 standard model, `fl(x op y) = (x op y)(1 + delta) + eta` with
 `|eta| <= denorm_min / 2` (Higham, Sec. 2.12, Eq. (2.8), p. 56). Without it the bound would
 collapse to zero for a subnormal-scale input, which would then be judged with
@@ -516,9 +519,29 @@ A covariance is symmetric positive semidefinite by definition. Each `Q`, `R` and
 1. A non-finite entry is refused (`non_finite_process_noise`,
    `non_finite_measurement_noise`, `non_finite_initial_covariance`).
 2. The defect is `max|M_ij - M_ji|` and the scale is `max|M_ij|`. Each triangle
-   of a matrix formed by products carries at most `N u` of that scale, so the
+   of a matrix formed by one product carries at most `N u` of that scale, so the
    two triangles of one exactly symmetric matrix differ by at most
-   `2 N u = N eps` times it: that is the count behind `c = 1`. Within the bound,
+   `2 N u = N eps` times it: that is the count behind `c = 1`. A filter's
+   covariance is often a congruence instead, `J P J'` for a covariance carried
+   to other coordinates or `G Qc G'` for a dense `Qc`, and its rounding scales
+   with `|J| |P| |J|'`, which cancellation can lift far above `max|M_ij|`: with
+   Gaussian `2 x 2` factors, `N eps` refuses about one product in two hundred,
+   the worst of 200000 at 257 times the bound. For a positive definite `P` that
+   rounding is at most about `N eps sqrt(N) cond(P) sqrt(M_ii M_jj)`, a scale
+   of the pair's own variances that does not change with the units. The
+   filters therefore judge each pair against
+   `sqrt(eps) sqrt(|M_ii| |M_jj|) + max(N eps max|M_kl|, N denorm_min)`: a pair
+   is drift when it agrees to half the working digits of `sqrt(M_ii M_jj)`,
+   which covers `cond(P)` up to about `1 / (N sqrt(eps))`, and the one-product
+   term keeps a floor under a pair whose diagonal canceled, so nothing the
+   one-product count admits is refused. A transposed block or a mistyped entry
+   differs in the leading digits of its own pair's scale and is structure, even
+   beside a variance many decades larger; one bound for the whole matrix,
+   `sqrt(eps) max|M_ij|`, would stop checking every pair whose variances are
+   `1 / sqrt(eps)` below the largest. In `float` half the working digits is
+   about `3.5e-4`, so a congruence of a `P` whose condition number is above
+   about `1e3` has no symmetric digits left and can be refused. The predictive
+   controllers' cost weights keep the one-product bound with `c = 1`. Within the bound,
    each differing pair is replaced in both positions by its midpoint
    `M_ij + (M_ji - M_ij) / 2`, which cannot overflow, and an equal pair is never
    written. Beyond it the matrix is refused (`asymmetric_process_noise`,
@@ -588,13 +611,19 @@ configuration field:
 
 1. A zero or non-finite norm is refused (`degenerate_quaternion`): normalizing
    it would produce NaN.
-2. The defect is `| ||q0|| - 1 |`, the scale is 1 and `N = 4`, so the bound is
-   `max(4 c eps, 4 denorm_min)`, which is `4 c eps` for any `c` of order one.
-   The count behind `c = 1`: a quaternion normalized once in working precision
-   has a norm defect of at most `(N / 2 + 2) u` (the four-term sum of squares,
-   the square root and the division), and the check's own evaluation of the
-   norm adds at most `(N / 2 + 1) u`; their sum, `7 u`, is within
-   `N eps = 8 u`. Beyond the bound `q0` is refused (`non_unit_quaternion`): a
+2. The defect is `| ||q0|| - 1 |` and the scale is 1. The bound is
+   `16 c eps_float`, about `1.9e-6` at `c = 1`, counted in single-precision
+   epsilons for every scalar, so an attitude formed in `float` and widened to
+   `double`, one epsilon of `float` from unit, is drift in a `double` filter.
+   A quaternion normalized once in working precision has a norm defect of at
+   most `(N / 2 + 2) u` with `N = 4` (the four-term sum of squares, the square
+   root and the division), and each unnormalized composition of unit rotations
+   adds about one more: measured, a chain of fifty `so3::compose` products of
+   `so3::exp` rotations reaches 18 float epsilons in `float` and about `4e-17`
+   per product in `double`. Sixteen therefore cover about forty compositions in
+   `float` and any chain met in practice in `double`, while a literal written
+   to four digits, `(0.7071, 0.7071, 0, 0)` at 80 float epsilons from unit, is
+   refused. Beyond the bound `q0` is refused (`non_unit_quaternion`): a
    quaternion of norm 2 is not an inaccurate attitude but no attitude at all.
 3. Within the bound the drift is projected away: the filter stores
    `q0.normalized()`. A `q0` whose computed norm is exactly one is divided by
@@ -603,8 +632,9 @@ configuration field:
 The unit tests sweep quaternions from the producers an application uses, at
 both precisions: normalized Gaussian 4-vectors, angle-axis conversions,
 `so3::exp` of random rotation vectors, yaw-pitch-roll compositions of three
-angle-axis rotations, and a double unit quaternion rounded to float. Every draw
-is accepted at `c = 1`.
+angle-axis rotations, chains of forty `so3::compose` products, a double unit
+quaternion rounded to float and a float one widened to double. Every draw is
+accepted at `c = 1`.
 
 ### Rotation matrices and rigid transforms
 

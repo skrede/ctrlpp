@@ -1,6 +1,8 @@
 #ifndef HPP_GUARD_CTRLPP_ESTIMATION_DETAIL_EKF_STEPS_H
 #define HPP_GUARD_CTRLPP_ESTIMATION_DETAIL_EKF_STEPS_H
 
+#include "ctrlpp/estimation/detail/innovation_solve.h"
+
 #include "ctrlpp/estimation/ekf_types.h"
 
 #include "ctrlpp/types.h"
@@ -82,18 +84,13 @@ protected:
     meas_cov_matrix_t compute_innovation_covariance(const Matrix<Scalar, NY, NX>& H) const { return (H * m_P * H.transpose() + m_R).eval(); }
 
     // @cite simon2006 -- Simon, "Optimal State Estimation", 2006, Sec. 13.2.3, Eq. (13.49), p. 409
-    Eigen::Matrix<Scalar, nx, ny> compute_kalman_gain(const Matrix<Scalar, NY, NX>& H, const meas_cov_matrix_t& S) const
+    detail::gain_and_nis_result<Scalar, nx, ny> compute_gain_and_nis(const Matrix<Scalar, NY, NX>& H, const meas_cov_matrix_t& S) const
     {
-        if constexpr(ny == 1)
-            return detail::one_output_gain_transpose(S(0, 0), H * m_P).transpose().eval();
-        else
-        {
-            Eigen::Matrix<Scalar, ny, nx> KT_solved = S.transpose().colPivHouseholderQr().solve(H * m_P);
-            return KT_solved.transpose().eval();
-        }
+        const Eigen::Matrix<Scalar, ny, nx> HP = H * m_P;
+        return detail::gain_and_nis(S, HP, m_innovation);
     }
 
-    void apply_state_correction(const Eigen::Matrix<Scalar, nx, ny>& K, const output_vector_t& /*z*/, const output_vector_t& /*z_pred*/) { m_x = (m_x + K * m_innovation).eval(); }
+    void apply_state_correction(const Eigen::Matrix<Scalar, nx, ny>& K) { m_x = (m_x + K * m_innovation).eval(); }
 
     // Joseph form, symmetrized.
     // @cite simon2006 -- Simon, "Optimal State Estimation", 2006, Sec. 13.2.3, Eq. (13.49), p. 409; Sec. 5.1, Eq. (5.19), p. 129

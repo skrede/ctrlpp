@@ -167,14 +167,16 @@ TEST_CASE("MEKF error-state transition matches the analytic covariance transform
     // propagates the attitude sub-block with the transpose of the
     // incremental rotation (Markley, "Attitude Error Representations for
     // Kalman Filtering", 2003; Sola et al., "A micro Lie theory for state
-    // estimation in robotics", 2018). This is identical to the filter's
-    // own transition matrix in every respect except that one transpose.
+    // estimation in robotics", 2021). This is identical to the filter's
+    // own transition matrix in every respect except that one transpose; the
+    // bias coupling -dt J_r(omega dt) is checked against finite differences of
+    // the error map in mekf_test.
     Vector<double, 3> omega_dt = (omega * cfg.dt).eval();
     Matrix<double, 3, 3> C = so3::exp(omega_dt).toRotationMatrix();
 
     Matrix<double, NE, NE> F_correct = Matrix<double, NE, NE>::Identity();
     F_correct.template block<3, 3>(0, 0) = C.transpose();
-    F_correct.template block<3, nb>(0, 3) = -Matrix<double, 3, NB>::Identity() * cfg.dt;
+    F_correct.template block<3, nb>(0, 3) = -cfg.dt * detail::so3_right_jacobian(omega_dt);
 
     Matrix<double, NE, NE> P_correct = detail::symmetrize((F_correct * cfg.P0 * F_correct.transpose()).eval());
 

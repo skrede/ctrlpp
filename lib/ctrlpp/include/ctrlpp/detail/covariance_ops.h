@@ -31,13 +31,22 @@ inline Scalar rounding_bound(std::int32_t count, Scalar scale, Scalar factor)
     return std::max(factor * n * std::numeric_limits<Scalar>::epsilon() * scale, n * std::numeric_limits<Scalar>::denorm_min());
 }
 
+// Each differing pair is replaced in both positions by its midpoint M_ij + (M_ji - M_ij) / 2, which
+// cannot overflow; an equal pair is never written, so a symmetric M is left bitwise untouched.
+template <typename Scalar, int N>
+inline void symmetrize_pairs(Eigen::Matrix<Scalar, N, N>& M)
+{
+    for(Eigen::Index j = 1; j < N; ++j)
+        for(Eigen::Index i = 0; i < j; ++i)
+            if(M(i, j) != M(j, i))
+                M(i, j) = M(j, i) = M(i, j) + (M(j, i) - M(i, j)) / Scalar{2};
+}
+
 // Symmetrizes M in place when its asymmetry is rounding drift, and refuses it, unchanged, when the
-// asymmetry is structural. The count behind `factor = 1`: each triangle of a matrix formed by
-// products carries at most N u of its scale, so the two triangles of one exactly symmetric matrix
-// differ by at most 2 N u = N eps times it. Each differing pair is replaced in both positions by its
-// midpoint M_ij + (M_ji - M_ij) / 2, which cannot overflow; an equal pair is never written, so a
-// symmetric M is left bitwise untouched. A non-finite M is refused: an infinite entry would make the
-// bound infinite too.
+// asymmetry is structural. The count behind `factor = 1`: each triangle of a matrix formed by one
+// product carries at most N u of its scale, so the two triangles of one exactly symmetric matrix
+// differ by at most 2 N u = N eps times it. A non-finite M is refused: an infinite entry would make
+// the bound infinite too.
 template <typename Scalar, int N>
 inline bool symmetrize_within_drift(Eigen::Matrix<Scalar, N, N>& M, Scalar factor = Scalar{1})
 {
@@ -46,10 +55,7 @@ inline bool symmetrize_within_drift(Eigen::Matrix<Scalar, N, N>& M, Scalar facto
     const Scalar bound = rounding_bound(N, M.cwiseAbs().maxCoeff(), factor);
     if(!((M - M.transpose()).cwiseAbs().array() <= bound).all())
         return false;
-    for(Eigen::Index j = 1; j < N; ++j)
-        for(Eigen::Index i = 0; i < j; ++i)
-            if(M(i, j) != M(j, i))
-                M(i, j) = M(j, i) = M(i, j) + (M(j, i) - M(i, j)) / Scalar{2};
+    symmetrize_pairs(M);
     return true;
 }
 

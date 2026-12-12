@@ -75,17 +75,14 @@ public:
         auto const previous_P = this->m_P;
         auto const previous_innovation = this->m_innovation;
         auto const previous_nis = this->m_nis;
-        auto z_pred = this->m_measurement(this->m_x);
-        this->m_innovation = (z - z_pred).eval();
+        this->m_innovation = (z - this->m_measurement(this->m_x)).eval();
 
         auto H = this->compute_measurement_jacobian();
-        auto S = this->compute_innovation_covariance(H);
-        auto K = this->compute_kalman_gain(H, S);
+        const auto [K, nis] = this->compute_gain_and_nis(H, this->compute_innovation_covariance(H));
 
-        this->apply_state_correction(K, z, z_pred);
+        this->apply_state_correction(K);
         this->update_covariance(K, H);
-
-        this->m_nis = (this->m_innovation.transpose() * S.colPivHouseholderQr().solve(this->m_innovation))(0, 0);
+        this->m_nis = nis;
         if(!this->m_x.allFinite() || !this->m_P.allFinite() || !this->m_innovation.allFinite() || !std::isfinite(this->m_nis))
         {
             this->m_x = previous_x;

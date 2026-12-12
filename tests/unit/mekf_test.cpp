@@ -437,3 +437,112 @@ TEST_CASE("mekf create accepts a singular positive semidefinite process noise", 
     REQUIRE(accepted.has_value());
     REQUIRE(accepted->covariance() == cfg.P0);
 }
+
+namespace
+{
+
+// The exact Jacobians the error-state recursion is checked against, by central differences of the error
+// maps themselves rather than through any closed form.
+Matrix<double, 3, 3> numerical_reset_jacobian(const Vector<double, 3>& delta_hat)
+{
+    constexpr double h = 1e-6;
+    const Eigen::Quaternion<double> back = so3::exp(delta_hat).conjugate();
+    Matrix<double, 3, 3> J;
+    for(Eigen::Index j = 0; j < 3; ++j)
+    {
+        const Vector<double, 3> e = h * Vector<double, 3>::Unit(j);
+        J.col(j) = (so3::log(back * so3::exp((delta_hat + e).eval())) - so3::log(back * so3::exp((delta_hat - e).eval()))) / (2.0 * h);
+    }
+    return J;
+}
+
+Matrix<double, 3, 3> numerical_bias_coupling(const Vector<double, 3>& omega_dt, double dt)
+{
+    constexpr double h = 1e-6;
+    const Eigen::Quaternion<double> back = so3::exp(omega_dt).conjugate();
+    Matrix<double, 3, 3> J;
+    for(Eigen::Index j = 0; j < 3; ++j)
+    {
+        const Vector<double, 3> e = h * dt * Vector<double, 3>::Unit(j);
+        J.col(j) = (so3::log(back * so3::exp((omega_dt - e).eval())) - so3::log(back * so3::exp((omega_dt + e).eval()))) / (2.0 * h);
+    }
+    return J;
+}
+
+struct tangent_attitude_measurement
+{
+    Vector<double, 3> operator()(const Eigen::Quaternion<double>& q, const Vector<double, 3>& /*b*/) const { return so3::log(q); }
+
+    Matrix<double, 3, 6> jacobian(const Eigen::Quaternion<double>& /*q*/, const Vector<double, 3>& /*b*/) const
+    {
+        Matrix<double, 3, 6> H = Matrix<double, 3, 6>::Zero();
+        H.leftCols<3>().setIdentity();
+        return H;
+    }
+};
+
+double relative_difference(const Matrix<double, 6, 6>& actual, const Matrix<double, 6, 6>& expected)
+{
+    return (actual - expected).cwiseAbs().maxCoeff() / expected.cwiseAbs().maxCoeff();
+}
+
+}
+
+// An anisotropic attitude covariance and a correction of 0.3 rad about x: the reset rotates the y-z block
+// by about 0.15 rad, so a flipped or missing reset moves the covariance by several percent of its scale.
+TEST_CASE("mekf update carries the covariance into the corrected frame through the exact reset Jacobian", "[mekf][reset]")
+{
+    mekf_config<double, 3, 3> cfg;
+    cfg.P0.setZero();
+    cfg.P0.diagonal() << 1e-2, 1e-4, 1e-6, 1e-8, 1e-8, 1e-8;
+    cfg.R = Matrix<double, 3, 3>::Identity() * 1e-4;
+    auto filter = make_filter<mekf<double, 3, 3, tangent_attitude_measurement>>(tangent_attitude_measurement{}, cfg);
+
+    const Vector<double, 3> z{0.303, 0.02, 0.01};
+    REQUIRE(filter.update(z).has_value());
+
+    const Matrix<double, 3, 6> H = tangent_attitude_measurement{}.jacobian(Eigen::Quaternion<double>::Identity(), Vector<double, 3>::Zero());
+    const Matrix<double, 3, 3> S = H * cfg.P0 * H.transpose() + cfg.R;
+    const Matrix<double, 6, 3> K = (S.llt().solve(H * cfg.P0)).transpose();
+    const Matrix<double, 6, 6> IKH = Matrix<double, 6, 6>::Identity() - K * H;
+    const Matrix<double, 6, 6> joseph = IKH * cfg.P0 * IKH.transpose() + K * cfg.R * K.transpose();
+    const Vector<double, 3> delta_hat = (K * z).head<3>();
+    REQUIRE(delta_hat.norm() > 0.29);
+
+    Matrix<double, 6, 6> G = Matrix<double, 6, 6>::Identity();
+    G.topLeftCorner<3, 3>() = numerical_reset_jacobian(delta_hat);
+    const Matrix<double, 6, 6> expected = G * joseph * G.transpose();
+
+    CAPTURE(filter.covariance(), expected);
+    CHECK(relative_difference(filter.covariance(), expected) < 1e-8);
+    CHECK(relative_difference(joseph, expected) > 1e-2);
+}
+
+// A bias error of delta_b turns the increment exp(omega dt) into exp((omega - delta_b) dt), whose error
+// about the nominal is -dt J_r(omega dt) delta_b to first order; at |omega dt| = 0.62 rad, -dt I is off by
+// about a quarter.
+TEST_CASE("mekf predict couples the bias into the attitude through the exact right Jacobian", "[mekf][reset]")
+{
+    mekf_config<double, 3, 3> cfg;
+    cfg.dt = 0.1;
+    cfg.Q.setZero();
+    cfg.P0.setZero();
+    cfg.P0.bottomRightCorner<3, 3>() = Matrix<double, 3, 3>::Identity() * 1e-4;
+    auto filter = make_filter<Mekf3>(gravity_measurement{}, cfg);
+
+    const Vector<double, 3> omega{5.0, -3.0, 2.0};
+    filter.predict(omega);
+
+    const Vector<double, 3> omega_dt = omega * cfg.dt;
+    Matrix<double, 6, 6> F = Matrix<double, 6, 6>::Identity();
+    F.topLeftCorner<3, 3>() = so3::exp(omega_dt).toRotationMatrix().transpose();
+    F.topRightCorner<3, 3>() = numerical_bias_coupling(omega_dt, cfg.dt);
+    const Matrix<double, 6, 6> expected = F * cfg.P0 * F.transpose();
+
+    Matrix<double, 6, 6> first_order = F;
+    first_order.topRightCorner<3, 3>() = -cfg.dt * Matrix<double, 3, 3>::Identity();
+
+    CAPTURE(filter.covariance(), expected);
+    CHECK(relative_difference(filter.covariance(), expected) < 1e-8);
+    CHECK(relative_difference(first_order * cfg.P0 * first_order.transpose(), expected) > 1e-2);
+}

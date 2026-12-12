@@ -809,3 +809,54 @@ TEST_CASE("manifold_ukf update leaves health ok after a positive definite update
     REQUIRE(Eigen::LLT<Matrix<double, 3, 3>>(filter.covariance()).info() == Eigen::Success);
     REQUIRE(filter.health() == manifold_ukf_health::ok);
 }
+
+namespace
+{
+
+// log(exp(delta_hat)^-1 exp(delta_hat + e)) differentiated at e = 0 by central differences, independent of
+// the filter's closed form.
+Matrix<double, 3, 3> numerical_reset_jacobian(const Vector<double, 3>& delta_hat)
+{
+    constexpr double h = 1e-6;
+    const Eigen::Quaternion<double> back = so3::exp(delta_hat).conjugate();
+    Matrix<double, 3, 3> J;
+    for(Eigen::Index j = 0; j < 3; ++j)
+    {
+        const Vector<double, 3> e = h * Vector<double, 3>::Unit(j);
+        J.col(j) = (so3::log(back * so3::exp((delta_hat + e).eval())) - so3::log(back * so3::exp((delta_hat - e).eval()))) / (2.0 * h);
+    }
+    return J;
+}
+
+}
+
+// With the tangent measurement at the identity attitude the unscented transform is exact, S = P + R and
+// Pxz = P, so the update is the linear one followed by the reset. The correction of 0.3 rad about x rotates
+// the anisotropic y-z block by about 0.15 rad: a flipped or missing reset moves it by several percent.
+TEST_CASE("manifold_ukf update carries the covariance into the corrected frame through the exact reset Jacobian", "[manifold_ukf][reset]")
+{
+    manifold_ukf_config<double, 3> cfg;
+    cfg.P0 = Vector<double, 3>{1e-2, 1e-4, 1e-6}.asDiagonal();
+    cfg.R = Matrix<double, 3, 3>::Identity() * 1e-4;
+    auto strategy = so3_merwe_sigma_points<double>::try_create({.alpha = 1.0, .beta = 0.0, .kappa = 0.0});
+    REQUIRE(strategy.has_value());
+    auto created = tangent_filter_t::create(z_spread_dynamics{z_spread_b}, tangent_measurement{}, cfg, *strategy);
+    REQUIRE(created.has_value());
+    auto filter = *std::move(created);
+
+    const Vector<double, 3> z{0.303, 0.02, 0.01};
+    REQUIRE(filter.update(z).has_value());
+
+    const Matrix<double, 3, 3> S = cfg.P0 + cfg.R;
+    const Matrix<double, 3, 3> K = S.llt().solve(cfg.P0).transpose();
+    const Matrix<double, 3, 3> reduced = cfg.P0 - K * S * K.transpose();
+    const Vector<double, 3> delta_hat = K * z;
+    REQUIRE(delta_hat.norm() > 0.29);
+    const Matrix<double, 3, 3> J = numerical_reset_jacobian(delta_hat);
+    const Matrix<double, 3, 3> expected = J * reduced * J.transpose();
+
+    const double scale = expected.cwiseAbs().maxCoeff();
+    CAPTURE(filter.covariance(), expected);
+    CHECK((filter.covariance() - expected).cwiseAbs().maxCoeff() < 1e-8 * scale);
+    CHECK((reduced - expected).cwiseAbs().maxCoeff() > 1e-2 * scale);
+}

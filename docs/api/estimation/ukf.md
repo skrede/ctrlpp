@@ -93,11 +93,20 @@ about causality). Each matrix is checked for finiteness, then for symmetry, then
 | `filter_error::asymmetric_initial_covariance` | `P0`'s asymmetry exceeds the rounding bound | there is no Gaussian prior with an asymmetric covariance |
 | `filter_error::indefinite_initial_covariance` | `P0` has an eigenvalue below `-floor` | there is no Gaussian prior with an indefinite covariance |
 
-The bound is `max(N eps max|M_ij|, N denorm_min)` for both checks. As a
-definiteness floor it is the order of the symmetric eigensolver's backward
-error, so an eigenvalue within it of zero is indistinguishable from zero; the
-absolute term keeps it from underflowing to zero for a subnormal-scale matrix.
-An asymmetry `max|M_ij - M_ji|` within it is rounding drift: the matrix is
+The definiteness floor is `max(N eps max|M_ij|, N denorm_min)`, the order of
+the symmetric eigensolver's backward error, so an eigenvalue within it of zero
+is indistinguishable from zero; the absolute term keeps it from underflowing to
+zero for a subnormal-scale matrix. The asymmetry bound is
+per pair, `sqrt(eps) sqrt(|M_ii| |M_jj|) + max(N eps max|M_kl|, N denorm_min)`:
+a matrix computed as a congruence `J P J'`, such as a covariance carried to
+other coordinates or `G Qc G'`, can leave its triangles apart by far more than
+`N eps` of its scale, and that rounding follows the pair's own variances, so a
+pair counts as agreeing when it agrees to half the working digits of
+`sqrt(M_ii M_jj)`. A large variance elsewhere in the matrix does not widen the
+bound of a pair of small ones. Half the working digits is about `3.5e-4` in
+`float`, so there a congruence of a `P` whose condition number is above about
+`1e3` has no symmetric digits left and can be refused. When every pair's
+asymmetry `|M_ij - M_ji|` is within its bound, the asymmetry is rounding drift: the matrix is
 accepted, the filter stores its symmetrized form (each differing pair replaced
 by its midpoint), and the definiteness verdict is taken on that symmetrized
 matrix. This is the same rule every filter in the estimation module applies: a
@@ -190,7 +199,7 @@ const output_vector_t& innovation() const;
 Scalar nis() const;
 ```
 
-Returns the normalized innovation squared of the last committed update, `innovation' S^-1 innovation`, with `S` the sigma-point innovation covariance above solved by a column-pivoting QR factorization whatever `decomposition` says. For a consistent filter it is approximately chi-square distributed with `NY` degrees of freedom. It is zero before the first update.
+Returns the normalized innovation squared of the last committed update, `innovation' S^-1 innovation`, with `S` the sigma-point innovation covariance above solved by the factorization `decomposition` selects for the gain. For a consistent filter it is approximately chi-square distributed with `NY` degrees of freedom. It is zero before the first update.
 
 ### health
 
@@ -235,7 +244,9 @@ The scaling term is `lambda = alpha^2 (n + kappa) - n`, so the weight denominato
 
 `beta` is not validated: it enters only the additive prior-kurtosis term of the first covariance weight and carries no domain restriction of this kind.
 
-Default construction (`merwe_sigma_points<Scalar, NX>{}`) cannot fail: the default `alpha` is finite and positive, and with the default zero `kappa` the sum `n + kappa` reduces to `NX`, which is required to be positive. `so3_merwe_sigma_points` forwards the same check unchanged, since it lifts this strategy's tangent-space points onto SO(3) and inherits its weights.
+Default construction (`merwe_sigma_points<Scalar, NX>{}`) cannot fail: the default `alpha` is finite and positive, and with the default zero `kappa` the sum `n + kappa` reduces to `NX`, which is required to be positive.
+
+The zero `kappa` is the default of Wan and van der Merwe 2000 ("The Unscented Kalman Filter for Nonlinear Estimation", Sec. 3, after Eq. (15): "usually set to 0"). Their 2001 chapter, cited for the equations, says instead that `kappa` "is usually set to `3 - L`" (p. 229), with `L` the state dimension. `merwe_options` does not carry the dimension, so the default stays the dimension-free zero. A caller who wants the chapter's value sets `kappa = 3 - NX`, which puts the offsets at `alpha sqrt(3)` standard deviations for every dimension instead of `alpha sqrt(NX)`. `so3_merwe_sigma_points` forwards the same check unchanged, since it lifts this strategy's tangent-space points onto SO(3) and inherits its weights.
 
 The points are `x` and `x +/- gamma S_i` for the columns `S_i` of the lower Cholesky factor of `P`, `gamma = sqrt(n + lambda)`, with weights `Wm_0 = lambda / (n + lambda)`, `Wc_0 = Wm_0 + 1 - alpha^2 + beta` and `Wm_i = Wc_i = 1 / (2 (n + lambda))`. A `P` the Cholesky factorization refuses is repaired by clamping its eigenvalues up to `N eps max|P_ij|` and the result sets `spd_repaired`. Admissibility is all `try_create` checks; whether the defaults suit a given problem is a separate question, stated under [Limitations](#limitations).
 
@@ -269,7 +280,7 @@ The sum `n + kappa` is both the radicand of the offset scale `gamma = sqrt(n + k
 
 A negative `kappa` with `n + kappa > 0` is inside the domain. Julier's own choice `kappa = 3 - n` is such a value for `n > 3`; it gives a negative center weight, which the method permits.
 
-Default construction (`julier_sigma_points<Scalar, NX>{}`) cannot fail: with the default zero `kappa` the sum `n + kappa` reduces to `NX`, which is required to be positive. There is no public constructor from options; a non-default `kappa` goes through `try_create`, or through the options overload of the filter's `create`, which forwards the same rejection.
+Default construction (`julier_sigma_points<Scalar, NX>{}`) cannot fail: with the default zero `kappa` the sum `n + kappa` reduces to `NX`, which is required to be positive. The zero `kappa` gives the symmetric set of Julier and Uhlmann, whose center point carries no weight; their heuristic for a Gaussian prior is `n + kappa = 3`, which `julier_options`, carrying no dimension, cannot default to. A caller who wants it sets `kappa = 3 - NX`. There is no public constructor from options; a non-default `kappa` goes through `try_create`, or through the options overload of the filter's `create`, which forwards the same rejection.
 
 ### Custom strategies
 
@@ -297,7 +308,7 @@ struct sigma_result
 enum class gain_decomposition { ldlt, qr };
 ```
 
-Selects how `K = Pxz S^-1` is solved. `ldlt` uses Eigen's pivoted LDLT factorization of `S`; `qr` uses a column-pivoting Householder QR factorization of `S'`, or a division when `NY = 1`. Neither tests `S` for rank, and the NIS is solved with the QR factorization in both cases.
+Selects how `K = Pxz S^-1` is solved. `ldlt` uses Eigen's pivoted LDLT factorization of `S`; `qr` uses a column-pivoting Householder QR factorization of `S'`, or a division when `NY = 1`. Neither tests `S` for rank, and the NIS is solved with the same factorization as the gain.
 
 ## Usage Example
 

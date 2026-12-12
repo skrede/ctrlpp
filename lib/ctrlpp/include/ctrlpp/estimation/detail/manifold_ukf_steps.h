@@ -2,6 +2,7 @@
 #define HPP_GUARD_CTRLPP_ESTIMATION_DETAIL_MANIFOLD_UKF_STEPS_H
 
 #include "ctrlpp/estimation/detail/geodesic_mean.h"
+#include "ctrlpp/estimation/detail/so3_error_state.h"
 
 #include "ctrlpp/estimation/manifold_ukf_types.h"
 
@@ -88,7 +89,7 @@ protected:
         return q_prop;
     }
 
-    // @cite hauberg2013 -- Hauberg, Lauze & Pedersen, "Unscented Kalman Filtering on Riemannian Manifolds", 2013, Sec. 3.2.3, Eq. 18
+    // @cite hauberg2013 -- Hauberg, Lauze & Pedersen, "Unscented Kalman Filtering on Riemannian Manifolds", 2013, Eq. 18
     detail::geodesic_mean_result<Scalar> compute_manifold_predicted_mean(const std::array<Eigen::Quaternion<Scalar>, num_sigma>& q_prop, const std::array<Scalar, num_sigma>& Wm) const
     {
         return detail::geodesic_mean_impl(q_prop, Wm, m_max_iter, m_tol);
@@ -161,7 +162,7 @@ protected:
         return {S, Pxz};
     }
 
-    // @cite sola2021 -- Sola et al., "A micro Lie theory for state estimation in robotics", 2018
+    // @cite wan2001 -- Wan & van der Merwe, "The Unscented Kalman Filter", 2001, Eq. 7.61
     Eigen::Matrix<Scalar, 3, ny> compute_kalman_gain(const Eigen::Matrix<Scalar, 3, ny>& Pxz, const meas_cov_t& S) const
     {
         if constexpr(ny == 1)
@@ -174,17 +175,14 @@ protected:
     }
 
     // The reduction starts from the tangent covariance the sigma set represents, the repaired one after a
-    // repair, since K and S describe that one.
-    // @cite sola2021 -- Sola et al., "A micro Lie theory for state estimation in robotics", 2018
+    // repair, since K and S describe that one. The reset then carries it into the corrected frame, as in
+    // the MEKF; without it the covariance stays anchored to the pre-correction frame.
+    // @cite sola2021 -- Sola, Deray & Atchuthan, "A micro Lie theory for state estimation in robotics", arXiv:1812.01537v9, 2021, Sec. V-A, Eq. 101, p. 12
     void apply_manifold_correction(const Eigen::Matrix<Scalar, 3, ny>& K, const meas_cov_t& S, const cov_matrix_t& base)
     {
         Vector<Scalar, 3> delta_phi = K * m_innovation;
         m_q = (m_q * so3::exp(delta_phi)).normalized();
-
-        // The reset Jacobian G = I - 0.5 skew(delta_phi), as in the MEKF reset, carries the covariance into the
-        // corrected frame; without it the covariance stays anchored to the pre-correction frame.
-        cov_matrix_t G = cov_matrix_t::Identity() - Scalar{0.5} * so3::skew(delta_phi);
-        m_P = detail::symmetrize((G * (base - K * S * K.transpose()) * G.transpose()).eval());
+        m_P = detail::reset_error_covariance((base - K * S * K.transpose()).eval(), delta_phi);
     }
 };
 

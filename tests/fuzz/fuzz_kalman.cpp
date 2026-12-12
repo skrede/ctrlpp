@@ -88,8 +88,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     // order, asymmetry ahead of definiteness within a matrix; anything else is
     // a defect rather than a fuzz finding.
     auto verdict = [](auto M, ctrlpp::filter_error asymmetric, ctrlpp::filter_error indefinite) -> std::optional<ctrlpp::filter_error> {
-        if(!ctrlpp::detail::symmetrize_within_drift(M))
+        if(!ctrlpp::detail::within_congruence_drift(M))
             return asymmetric;
+        ctrlpp::detail::symmetrize_pairs(M);
         if(!ctrlpp::detail::psd_decomposition(M).psd)
             return indefinite;
         return std::nullopt;

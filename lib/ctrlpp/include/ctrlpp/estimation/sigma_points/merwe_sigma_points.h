@@ -2,6 +2,7 @@
 #define HPP_GUARD_CTRLPP_ESTIMATION_SIGMA_POINTS_MERWE_SIGMA_POINTS_H
 
 // @cite vandermerwe2004 -- Van der Merwe, "Sigma-Point Kalman Filters", PhD thesis, 2004
+// @cite wan2000 -- Wan & van der Merwe, "The Unscented Kalman Filter for Nonlinear Estimation", AS-SPCC, 2000
 
 #include "ctrlpp/estimation/sigma_points/sigma_point_strategy.h"
 
@@ -18,6 +19,8 @@
 namespace ctrlpp
 {
 
+// kappa = 0 is the default of @cite wan2000, Sec. 3, after Eq. (15); the later @cite wan2001, p. 229, gives
+// 3 - L, which depends on the state dimension these options do not carry.
 template <typename Scalar>
 struct merwe_options
 {

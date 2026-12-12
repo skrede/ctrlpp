@@ -67,11 +67,20 @@ about causality). Each matrix is checked for finiteness, then for symmetry, then
 | `filter_error::asymmetric_initial_covariance` | `P0`'s asymmetry exceeds the rounding bound | there is no Gaussian prior with an asymmetric covariance |
 | `filter_error::indefinite_initial_covariance` | `P0` has an eigenvalue below `-floor` | there is no Gaussian prior with an indefinite covariance |
 
-The bound is `max(N eps max|M_ij|, N denorm_min)` for both checks. As a
-definiteness floor it is the order of the symmetric eigensolver's backward
-error, so an eigenvalue within it of zero is indistinguishable from zero; the
-absolute term keeps it from underflowing to zero for a subnormal-scale matrix.
-An asymmetry `max|M_ij - M_ji|` within it is rounding drift: the matrix is
+The definiteness floor is `max(N eps max|M_ij|, N denorm_min)`, the order of
+the symmetric eigensolver's backward error, so an eigenvalue within it of zero
+is indistinguishable from zero; the absolute term keeps it from underflowing to
+zero for a subnormal-scale matrix. The asymmetry bound is
+per pair, `sqrt(eps) sqrt(|M_ii| |M_jj|) + max(N eps max|M_kl|, N denorm_min)`:
+a matrix computed as a congruence `J P J'`, such as a covariance carried to
+other coordinates or `G Qc G'`, can leave its triangles apart by far more than
+`N eps` of its scale, and that rounding follows the pair's own variances, so a
+pair counts as agreeing when it agrees to half the working digits of
+`sqrt(M_ii M_jj)`. A large variance elsewhere in the matrix does not widen the
+bound of a pair of small ones. Half the working digits is about `3.5e-4` in
+`float`, so there a congruence of a `P` whose condition number is above about
+`1e3` has no symmetric digits left and can be refused. When every pair's
+asymmetry `|M_ij - M_ji|` is within its bound, the asymmetry is rounding drift: the matrix is
 accepted, the filter stores its symmetrized form (each differing pair replaced
 by its midpoint), and the definiteness verdict is taken on that symmetrized
 matrix. This is the same rule every filter in the estimation module applies: a
@@ -102,7 +111,7 @@ if(!filter)
 void predict(const input_vector_t& u);
 ```
 
-Propagates state and covariance one step forward: x = Ax + Bu, P = APA' + Q. It also stores the covariance it started from, which [`is_steady_state`](#is_steady_state) compares against.
+Propagates state and covariance one step forward: x = Ax + Bu, P = APA' + Q, symmetrized. It also stores the covariance it started from, which [`is_steady_state`](#is_steady_state) compares against.
 
 ### update
 
@@ -110,7 +119,7 @@ Propagates state and covariance one step forward: x = Ax + Bu, P = APA' + Q. It 
 ctrlpp::expected<void, kalman_update_error> update(const output_vector_t& z);
 ```
 
-Incorporates a measurement. The innovation is `z - Cx` (the feedthrough `D` is not used), `S = CPC' + R`, and the gain `K = PC'S^-1` is solved with a column-pivoting QR factorization of `S` (a division when `NY = 1`). The state becomes `x + K(z - Cx)` and the covariance the Joseph form `(I-KC)P(I-KC)' + KRK'`, symmetrized. The innovation and the NIS are stored.
+Incorporates a measurement. The innovation is `z - Cx` (the feedthrough `D` is not used), `S = CPC' + R`, and the gain `K = PC'S^-1` is solved with a column-pivoting QR factorization of `S'` (a division when `NY = 1`). The same factorization gives the NIS. The state becomes `x + K(z - Cx)` and the covariance the Joseph form `(I-KC)P(I-KC)' + KRK'`, symmetrized. The innovation and the NIS are stored.
 
 A refused step leaves the state, the covariance, the innovation and the NIS bitwise unchanged, so the caller may retry with the next sample. The first three causes are checked before anything is computed; the fourth is checked on the computed result, which is then discarded. Each cause is an exact domain condition, not a tuning preference: a non-finite operand makes every downstream product non-finite, so no estimate can be formed at all.
 
@@ -153,7 +162,7 @@ Returns the innovation `z - Cx` of the last committed update, formed with the pr
 Scalar nis() const;
 ```
 
-Returns the normalized innovation squared of the last committed update, `innovation' S^-1 innovation` with `S = CPC' + R` formed from the predicted covariance and solved with a column-pivoting QR factorization. It is chi-square distributed with `NY` degrees of freedom when the model and the noise covariances are right. It is zero before the first update.
+Returns the normalized innovation squared of the last committed update, `innovation' S^-1 innovation` with `S = CPC' + R` formed from the predicted covariance and solved with the factorization the gain used. It is chi-square distributed with `NY` degrees of freedom when the model and the noise covariances are right. It is zero before the first update.
 
 ### health
 

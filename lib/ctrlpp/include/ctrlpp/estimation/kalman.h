@@ -73,12 +73,11 @@ public:
         auto const previous_innovation = this->m_innovation;
         auto const previous_nis = this->m_nis_value;
         this->compute_innovation(z);
-        auto S = this->compute_innovation_covariance();
-        auto K = this->compute_kalman_gain(S);
+        const auto [K, nis] = this->compute_gain_and_nis(this->compute_innovation_covariance());
 
         this->apply_state_correction(K);
         this->update_covariance(K);
-        this->compute_nis(S);
+        this->m_nis_value = nis;
         if(!this->m_x.allFinite() || !this->m_P.allFinite() || !this->m_innovation.allFinite() || !std::isfinite(this->m_nis_value))
         {
             this->m_x = previous_x;

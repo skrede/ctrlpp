@@ -117,12 +117,15 @@ different resampler goes through the second `create` overload. Passing a custom
 
 Rejections, checked in the order `pf_config` declares its fields, and for each
 matrix in the order finiteness, symmetry, definiteness (then, for R,
-invertibility). The bound for an N x N matrix M is
-`max(N eps max|M_ij|, N denorm_min)`. As a definiteness floor it is the order of
-the symmetric eigensolver's backward error, below which a computed eigenvalue is
-indistinguishable from zero, kept from underflowing to zero for a
-subnormal-scale matrix. An asymmetry `max|M_ij - M_ji|` within it is rounding
-drift: the matrix is not refused but symmetrized (each differing pair replaced
+invertibility). The definiteness floor for an N x N matrix M is
+`max(N eps max|M_ij|, N denorm_min)`, the order of the symmetric eigensolver's
+backward error, below which a computed eigenvalue is indistinguishable from
+zero, kept from underflowing to zero for a subnormal-scale matrix. The
+asymmetry bound is per pair,
+`sqrt(eps) sqrt(|M_ii| |M_jj|) + max(N eps max|M_kl|, N denorm_min)`, wide
+enough for a matrix computed as a congruence `J P J'` and scaled by the pair's
+own variances. When every pair's asymmetry `|M_ij - M_ji|` is within its bound
+it is rounding drift: the matrix is not refused but symmetrized (each differing pair replaced
 by its midpoint), and the definiteness verdict, the sampling factor, R's
 inverse and its log-determinant are all formed from that symmetrized matrix.
 The convention and its count are in

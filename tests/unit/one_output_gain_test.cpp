@@ -2,8 +2,8 @@
 //
 // At one output the five Kalman-family filters solve their gain by the pivot
 // of the 1 x 1 innovation covariance instead of factoring it. The claim is that
-// this is bitwise the column-pivoting QR solve the filters use at every other
-// output dimension, so every case compares bits against that solve:
+// this is bitwise the column-pivoting QR solve the filters fall back to at every
+// other output dimension, so every case compares bits against that solve:
 //
 //  * The solve itself, on every right-hand form and column count the filters
 //    pass, over random operands from the subnormal range to overflow and over
@@ -30,6 +30,8 @@
 
 #include "ctrlpp/estimation/sigma_points/so3_sigma_points.h"
 #include "ctrlpp/estimation/sigma_points/julier_sigma_points.h"
+
+#include "ctrlpp/estimation/detail/innovation_solve.h"
 
 #include "ctrlpp/detail/covariance_ops.h"
 
@@ -367,4 +369,41 @@ TEST_CASE("manifold_ukf one-output update applies the QR solve's gain", "[estima
     const Eigen::Quaterniond q_expected = (q * ctrlpp::so3::exp(delta_phi)).normalized();
     CHECK(same_bits(filter.innovation(), (z - z_pred).eval()));
     CHECK(same_bits(filter.attitude().coeffs(), q_expected.coeffs()));
+}
+
+// Above one output the gain and the NIS share one column-pivoting QR factorization of S^T.
+TEMPLATE_TEST_CASE("the gain and the NIS share one pivoted QR of the innovation covariance", "[estimation][gain]", float, double)
+{
+    using Scalar = TestType;
+    using square = Eigen::Matrix<Scalar, 3, 3>;
+    using rhs = Eigen::Matrix<Scalar, 3, 4>;
+    using column = Eigen::Matrix<Scalar, 3, 1>;
+    using gain = Eigen::Matrix<Scalar, 4, 3>;
+    std::mt19937 rng{7u};
+    std::normal_distribution<Scalar> gaussian;
+    square L;
+    rhs B;
+    column innovation;
+    for(Eigen::Index i = 0; i < 9; ++i)
+        L(i) = gaussian(rng);
+    for(Eigen::Index i = 0; i < 12; ++i)
+        B(i) = gaussian(rng);
+    for(Eigen::Index i = 0; i < 3; ++i)
+        innovation(i) = gaussian(rng);
+    square S = L * L.transpose() + square::Identity();
+
+    SECTION("a positive definite S")
+    {
+    }
+
+    SECTION("a singular S")
+    {
+        const column v{Scalar{1}, Scalar{2}, Scalar{-1}};
+        S = v * v.transpose();
+    }
+
+    const auto qr = S.transpose().colPivHouseholderQr();
+    const auto solved = ctrlpp::detail::gain_and_nis(S, B, innovation);
+    CHECK(same_bits(solved.gain, gain{rhs{qr.solve(B)}.transpose()}));
+    CHECK(same_bits(row<Scalar, 1>{solved.nis}, row<Scalar, 1>{innovation.dot(qr.solve(innovation))}));
 }

@@ -18,6 +18,8 @@
 namespace ctrlpp
 {
 
+// kappa = 0 gives the symmetric set, whose center point carries no weight; @cite julier1997's heuristic for a
+// Gaussian prior is n + kappa = 3, which depends on the state dimension these options do not carry.
 template <typename Scalar>
 struct julier_options
 {

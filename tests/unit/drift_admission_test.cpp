@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/catch_template_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
 
 #include <Eigen/Core>
 #include <Eigen/Geometry>
@@ -17,6 +18,7 @@
 #include <cstring>
 #include <numbers>
 #include <algorithm>
+#include <type_traits>
 
 namespace
 {
@@ -25,13 +27,13 @@ template <typename Scalar>
 using matrix2 = Eigen::Matrix<Scalar, 2, 2>;
 
 template <typename Scalar>
-auto bitwise_equal(const matrix2<Scalar>& a, const matrix2<Scalar>& b) -> bool
+bool bitwise_equal(const matrix2<Scalar>& a, const matrix2<Scalar>& b)
 {
     return std::memcmp(a.data(), b.data(), sizeof(Scalar) * 4) == 0;
 }
 
 template <typename Scalar>
-auto pair_matrix(Scalar diagonal, Scalar upper, Scalar lower) -> matrix2<Scalar>
+matrix2<Scalar> pair_matrix(Scalar diagonal, Scalar upper, Scalar lower)
 {
     matrix2<Scalar> M;
     M << diagonal, upper, lower, diagonal;
@@ -39,7 +41,7 @@ auto pair_matrix(Scalar diagonal, Scalar upper, Scalar lower) -> matrix2<Scalar>
 }
 
 template <typename Scalar>
-auto real_quaternion(Scalar w) -> Eigen::Quaternion<Scalar>
+Eigen::Quaternion<Scalar> real_quaternion(Scalar w)
 {
     return Eigen::Quaternion<Scalar>{w, Scalar{0}, Scalar{0}, Scalar{0}};
 }
@@ -52,10 +54,10 @@ struct unit_norm_survey
 };
 
 template <typename Scalar, typename Producer>
-auto survey(Producer produce) -> unit_norm_survey<Scalar>
+unit_norm_survey<Scalar> survey(Producer produce, std::int32_t draws = 100000)
 {
     unit_norm_survey<Scalar> result{0, Scalar{0}};
-    for(std::int32_t draw = 0; draw < 100000; ++draw)
+    for(std::int32_t draw = 0; draw < draws; ++draw)
     {
         const Eigen::Quaternion<Scalar> q = produce();
         result.worst_defect = std::max(result.worst_defect, std::abs(q.norm() - Scalar{1}));
@@ -200,22 +202,25 @@ TEMPLATE_TEST_CASE("A normal-scale matrix keeps the relative definiteness floor"
     CHECK_FALSE(ctrlpp::detail::psd_decomposition(beyond).psd);
 }
 
+// The unit-norm bound is counted in single-precision epsilons whatever the scalar.
+constexpr float float_eps = std::numeric_limits<float>::epsilon();
+
 TEMPLATE_TEST_CASE("A quaternion norm within the counted unit-norm bound is drift", "[quaternion][drift]", double, float)
 {
     using Scalar = TestType;
-    const Scalar eps = std::numeric_limits<Scalar>::epsilon();
-    REQUIRE(ctrlpp::detail::rounding_bound(4, Scalar{1}, Scalar{1}) == Scalar{4} * eps);
+    const Scalar eps = static_cast<Scalar>(float_eps);
+    REQUIRE(ctrlpp::detail::unit_quaternion_bound(Scalar{1}) == Scalar{16} * eps);
 
     CHECK(ctrlpp::detail::checked_unit_quaternion(real_quaternion(Scalar{1})).has_value());
-    CHECK(ctrlpp::detail::checked_unit_quaternion(real_quaternion(Scalar{1} + Scalar{3} * eps)).has_value());
-    CHECK(ctrlpp::detail::checked_unit_quaternion(real_quaternion(Scalar{1} - Scalar{3} * eps)).has_value());
+    CHECK(ctrlpp::detail::checked_unit_quaternion(real_quaternion(Scalar{1} + Scalar{15} * eps)).has_value());
+    CHECK(ctrlpp::detail::checked_unit_quaternion(real_quaternion(Scalar{1} - Scalar{15} * eps)).has_value());
 }
 
 TEMPLATE_TEST_CASE("A quaternion norm beyond the counted unit-norm bound is refused", "[quaternion][drift]", double, float)
 {
     using Scalar = TestType;
-    const Scalar eps = std::numeric_limits<Scalar>::epsilon();
-    const Eigen::Quaternion<Scalar> beyond = real_quaternion(Scalar{1} + Scalar{5} * eps);
+    const Scalar eps = static_cast<Scalar>(float_eps);
+    const Eigen::Quaternion<Scalar> beyond = real_quaternion(Scalar{1} + Scalar{17} * eps);
 
     const auto refused = ctrlpp::detail::checked_unit_quaternion(beyond);
     REQUIRE_FALSE(refused.has_value());
@@ -224,6 +229,13 @@ TEMPLATE_TEST_CASE("A quaternion norm beyond the counted unit-norm bound is refu
     SECTION("a counted factor of two admits the same quaternion")
     {
         CHECK(ctrlpp::detail::checked_unit_quaternion(beyond, Scalar{2}).has_value());
+    }
+
+    SECTION("a literal written to four digits")
+    {
+        const auto literal = ctrlpp::detail::checked_unit_quaternion(Eigen::Quaternion<Scalar>{static_cast<Scalar>(0.7071), static_cast<Scalar>(0.7071), Scalar{0}, Scalar{0}});
+        REQUIRE_FALSE(literal.has_value());
+        CHECK(literal.error() == ctrlpp::filter_error::non_unit_quaternion);
     }
 
     SECTION("a quaternion of norm two")
@@ -304,4 +316,137 @@ TEST_CASE("A double unit quaternion rounded to float is admitted at the default 
 
     CAPTURE(result.worst_defect / std::numeric_limits<float>::epsilon());
     CHECK(result.refused == 0);
+}
+
+TEMPLATE_TEST_CASE("A chain of forty unnormalized compositions of unit rotations is admitted", "[quaternion][drift]", double, float)
+{
+    using Scalar = TestType;
+    using vector3 = Eigen::Matrix<Scalar, 3, 1>;
+    std::mt19937 rng{3u};
+    std::normal_distribution<Scalar> gaussian;
+    const unit_norm_survey<Scalar> result = survey<Scalar>(
+            [&]
+            {
+                Eigen::Quaternion<Scalar> q = ctrlpp::so3::exp<Scalar>(vector3{gaussian(rng), gaussian(rng), gaussian(rng)});
+                for(std::int32_t k = 1; k < 40; ++k)
+                    q = ctrlpp::so3::compose(q, ctrlpp::so3::exp<Scalar>(vector3{gaussian(rng), gaussian(rng), gaussian(rng)}));
+                return q;
+            },
+            5000);
+
+    CAPTURE(result.worst_defect / static_cast<Scalar>(float_eps));
+    CHECK(result.refused == 0);
+}
+
+TEST_CASE("A float unit quaternion widened to double is admitted at the default factor", "[quaternion][drift]")
+{
+    std::mt19937 rng{1u};
+    std::normal_distribution<float> gaussian;
+    const unit_norm_survey<double> normalized = survey<double>(
+            [&]
+            {
+                const Eigen::Vector4f v{gaussian(rng), gaussian(rng), gaussian(rng), gaussian(rng)};
+                return Eigen::Quaterniond{v.normalized().cast<double>()};
+            });
+    const unit_norm_survey<double> exponential = survey<double>(
+            [&]
+            {
+                const Eigen::Quaternionf q = ctrlpp::so3::exp<float>(Eigen::Vector3f{gaussian(rng), gaussian(rng), gaussian(rng)});
+                return Eigen::Quaterniond{q.coeffs().cast<double>()};
+            });
+
+    CAPTURE(normalized.worst_defect / double{float_eps}, exponential.worst_defect / double{float_eps});
+    CHECK(normalized.refused == 0);
+    CHECK(exponential.refused == 0);
+}
+
+// The single-product count, N eps of the scale, refuses about one Gaussian 2 x 2 congruence J P J' in two
+// hundred; the filters' covariance gate admits every one, with the rows of J of equal scale or three
+// decades apart.
+TEMPLATE_TEST_CASE("A covariance computed as a congruence is drift at the filters' covariance gate", "[covariance][drift]", double, float)
+{
+    using Scalar = TestType;
+    std::mt19937 rng{11u};
+    std::normal_distribution<Scalar> gaussian;
+    const Scalar spread = GENERATE(Scalar{1}, static_cast<Scalar>(1e-3));
+    std::int32_t single_product_refusals = 0;
+    std::int32_t refused = 0;
+    for(std::int32_t draw = 0; draw < 20000; ++draw)
+    {
+        matrix2<Scalar> J;
+        matrix2<Scalar> B;
+        for(Eigen::Index i = 0; i < 4; ++i)
+        {
+            J(i) = gaussian(rng);
+            B(i) = gaussian(rng);
+        }
+        matrix2<Scalar> P = B * B.transpose();
+        P(0, 1) = P(1, 0);
+        J.row(1) *= spread;
+        matrix2<Scalar> M = J * P * J.transpose();
+        matrix2<Scalar> copy = M;
+        if(!ctrlpp::detail::symmetrize_within_drift(copy))
+            ++single_product_refusals;
+        const auto verdict = ctrlpp::detail::checked_covariance(M, ctrlpp::detail::process_noise_faults);
+        if(!verdict.has_value() && verdict.error() == ctrlpp::filter_error::asymmetric_process_noise)
+            ++refused;
+    }
+
+    CAPTURE(spread);
+    CHECK(single_product_refusals > 0);
+    CHECK(refused == 0);
+}
+
+template <typename Scalar>
+using matrix3 = Eigen::Matrix<Scalar, 3, 3>;
+
+template <typename Scalar>
+matrix3<Scalar> mixed_scale(Scalar large, Scalar small, Scalar upper, Scalar lower)
+{
+    matrix3<Scalar> M = matrix3<Scalar>::Zero();
+    M.diagonal() << large, small, small;
+    M(1, 2) = upper;
+    M(2, 1) = lower;
+    return M;
+}
+
+template <typename Scalar>
+bool refused_unchanged(const matrix3<Scalar>& original)
+{
+    matrix3<Scalar> M = original;
+    const auto verdict = ctrlpp::detail::checked_covariance(M, ctrlpp::detail::process_noise_faults);
+    const bool unchanged = std::memcmp(M.data(), original.data(), sizeof(Scalar) * 9) == 0;
+    return !verdict.has_value() && verdict.error() == ctrlpp::filter_error::asymmetric_process_noise && unchanged;
+}
+
+// Each pair is judged on the scale of its own variances, sqrt(eps) sqrt(M_ii M_jj), so a large variance
+// elsewhere in the matrix does not hide a half-filled correlation between two small ones.
+TEMPLATE_TEST_CASE("The filters' covariance gate judges each pair on its own variances", "[covariance][drift]", double, float)
+{
+    using Scalar = TestType;
+    const Scalar root_eps = std::sqrt(std::numeric_limits<Scalar>::epsilon());
+
+    SECTION("a correlation of 0.9 in one triangle only is refused beside a large variance")
+    {
+        if constexpr(std::is_same_v<Scalar, double>)
+        {
+            CHECK(refused_unchanged(mixed_scale(1e4, 1e-6, 9e-7, 0.0)));
+            CHECK(refused_unchanged(mixed_scale(1.0, 1e-8, 9e-9, 0.0)));
+        }
+        else
+        {
+            CHECK(refused_unchanged(mixed_scale(1.0f, 1e-4f, 9e-5f, 0.0f)));
+            CHECK(refused_unchanged(mixed_scale(100.0f, 1e-2f, 9e-3f, 0.0f)));
+        }
+    }
+
+    SECTION("the boundary follows the pair's variances")
+    {
+        const Scalar small = static_cast<Scalar>(0.1);
+        const Scalar correlation = small / Scalar{2};
+        matrix3<Scalar> within = mixed_scale(Scalar{1}, small, correlation, correlation + root_eps * small / Scalar{2});
+        REQUIRE(ctrlpp::detail::checked_covariance(within, ctrlpp::detail::process_noise_faults).has_value());
+        CHECK(within(1, 2) == within(2, 1));
+        CHECK(refused_unchanged(mixed_scale(Scalar{1}, small, correlation, correlation + Scalar{2} * root_eps * small)));
+    }
 }
