@@ -138,7 +138,10 @@ elif action == "first-file":
 elif action == "inflate-file":
     index = rows_of("Files")[0]
     cells = lines[index].split("|")
-    cells[2] = f" {int(cells[2]) + 1} "
+    # A registered file may sit anywhere within its allowance, so the row is set past the file's
+    # actual length, not past what it records.
+    measured = open(f"{path.rsplit('/', 1)[0]}/{cells[1].strip()}", encoding="utf-8").read().count("\n")
+    cells[2] = f" {measured + 1} "
     lines[index] = "|".join(cells)
 elif action == "lower-function":
     if not rows_of("Functions"):
