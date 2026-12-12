@@ -353,19 +353,21 @@ TEST_CASE("L1 create refuses a non-finite initial state or predictor model", "[l
 
 // x_hat_0 is the estimate at the first call. With the plant equal to the
 // predictor, no uncertainty and the predictor seeded with the true state, the
-// two run the same arithmetic, so nothing is ever estimated.
+// two run the same arithmetic up to a compiler contracting a*b + c into an FMA
+// (Apple clang on arm64 does), so they agree to a few ulps and nothing is estimated.
 TEST_CASE("L1 predictor seeded with the true state predicts it exactly from the first call", "[l1][hardening][precision]")
 {
     auto cfg = make_siso_config();
     cfg.x_hat_0 << 10.0;
     auto ctrl = make_siso_controller(cfg, 15.0, 100.0);
+    constexpr double eps = std::numeric_limits<double>::epsilon();
     double x = 10.0;
     for(int k = 0; k < 200; ++k)
     {
         CAPTURE(k);
         auto u = ctrlpp::test::commanded(ctrl.evaluate(vec1(x), vec1(10.0)));
-        REQUIRE(ctrl.tracking_error()[0] == 0.0);
-        REQUIRE(ctrl.sigma_hat()[0] == 0.0);
+        REQUIRE(std::abs(ctrl.tracking_error()[0]) <= 8.0 * eps * std::abs(x));
+        REQUIRE(std::abs(ctrl.sigma_hat()[0]) <= 32.0 * eps * std::abs(x));
         x = cfg.predictor_model.A(0, 0) * x + cfg.predictor_model.B(0, 0) * (u[0] + 0.0);
     }
 }

@@ -26,6 +26,16 @@ namespace
 template <typename Scalar>
 using matrix2 = Eigen::Matrix<Scalar, 2, 2>;
 
+// Box-Muller over the engine's raw output: std::normal_distribution's sequence differs between standard
+// libraries, and a survey that must find a refusal needs the same draws everywhere.
+template <typename Scalar>
+Scalar portable_gaussian(std::mt19937& rng)
+{
+    const double u1 = (static_cast<double>(rng()) + 0.5) / 4294967296.0;
+    const double u2 = static_cast<double>(rng()) / 4294967296.0;
+    return static_cast<Scalar>(std::sqrt(-2.0 * std::log(u1)) * std::cos(2.0 * std::numbers::pi * u2));
+}
+
 template <typename Scalar>
 bool bitwise_equal(const matrix2<Scalar>& a, const matrix2<Scalar>& b)
 {
@@ -367,7 +377,6 @@ TEMPLATE_TEST_CASE("A covariance computed as a congruence is drift at the filter
 {
     using Scalar = TestType;
     std::mt19937 rng{11u};
-    std::normal_distribution<Scalar> gaussian;
     const Scalar spread = GENERATE(Scalar{1}, static_cast<Scalar>(1e-3));
     std::int32_t single_product_refusals = 0;
     std::int32_t refused = 0;
@@ -377,8 +386,8 @@ TEMPLATE_TEST_CASE("A covariance computed as a congruence is drift at the filter
         matrix2<Scalar> B;
         for(Eigen::Index i = 0; i < 4; ++i)
         {
-            J(i) = gaussian(rng);
-            B(i) = gaussian(rng);
+            J(i) = portable_gaussian<Scalar>(rng);
+            B(i) = portable_gaussian<Scalar>(rng);
         }
         matrix2<Scalar> P = B * B.transpose();
         P(0, 1) = P(1, 0);
