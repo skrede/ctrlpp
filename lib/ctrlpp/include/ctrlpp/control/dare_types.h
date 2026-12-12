@@ -26,6 +26,9 @@ enum class dare_error
     schur_failed,     // the real Schur factorization did not converge
     // A finite, admissible problem whose answer could not be verified at the scalar type's precision.
     arithmetic_limit,
+    // lqr_gain only: R + B'PB, the cost's Hessian in the first input, is not positive definite, so the cost is
+    // unbounded below. dare itself solves the equation for an indefinite R.
+    non_positive_definite_r,
 };
 
 template <ctrlpp_floating_scalar Scalar, std::size_t NX, std::size_t NU>

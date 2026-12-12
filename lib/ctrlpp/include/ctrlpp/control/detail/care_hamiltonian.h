@@ -26,14 +26,17 @@ namespace ctrlpp::detail
 {
 
 // With D = diag(I, sI), D^-1 H D is the Hamiltonian with both weightings divided by s, so the rescale is a similarity
-// that cannot move the spectrum; a power of two puts both off-diagonal blocks at unit order and round-trips exactly.
+// that cannot move the spectrum; the power of two at or above the largest weight entry puts that entry at unit order
+// and round-trips exactly.
 template <typename Scalar, std::size_t NX, std::size_t NU>
 Scalar care_weight_scale(const Eigen::Matrix<Scalar, int(NX), int(NX)>& Q, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R)
 {
     return power_of_two_ceiling(std::max(Q.cwiseAbs().maxCoeff(), R.cwiseAbs().maxCoeff()));
 }
 
-// An equilibration that cannot be computed is an absence of evidence, which declines rather than proceeds.
+// An equilibration that cannot be computed is an absence of evidence, which declines rather than proceeds. A nonzero
+// weighting whose largest entry is divided below min / eps has lost significand norm-wise, and the solve would answer
+// a different problem; a negligible entry beside larger ones may go subnormal without that.
 template <typename Scalar, std::size_t NX, std::size_t NU>
 bool equilibrate_care_weights(Scalar weight_scale, Eigen::Matrix<Scalar, int(NX), int(NX)>& Q_scaled, Eigen::Matrix<Scalar, int(NU), int(NU)>& R_scaled)
 {
@@ -42,9 +45,26 @@ bool equilibrate_care_weights(Scalar weight_scale, Eigen::Matrix<Scalar, int(NX)
     if(weight_scale == Scalar{1})
         return true;
 
-    Q_scaled /= weight_scale;
-    R_scaled /= weight_scale;
-    return Q_scaled.allFinite() && R_scaled.allFinite();
+    const auto divide_keeping_normal = [weight_scale](auto& weight)
+    {
+        const Scalar largest = weight.cwiseAbs().maxCoeff();
+        weight /= weight_scale;
+        const Scalar resolvable = std::numeric_limits<Scalar>::min() / std::numeric_limits<Scalar>::epsilon();
+        return weight.allFinite() && (largest == Scalar{0} || weight.cwiseAbs().maxCoeff() >= resolvable);
+    };
+    return divide_keeping_normal(Q_scaled) && divide_keeping_normal(R_scaled);
+}
+
+// Without the reciprocal-pivot test a rank-deficient R gets a least-squares solve, and the Hamiltonian then poses a
+// different problem from the one the caller defined.
+template <typename Scalar, std::size_t NU>
+ctrlpp::expected<Eigen::ColPivHouseholderQR<Eigen::Matrix<Scalar, int(NU), int(NU)>>, care_error> factor_care_r(const Eigen::Matrix<Scalar, int(NU), int(NU)>& R)
+{
+    auto qr_R = R.colPivHouseholderQr();
+    qr_R.setThreshold(Scalar{static_cast<int>(NU)} * std::numeric_limits<Scalar>::epsilon());
+    if(!qr_R.isInvertible())
+        return ctrlpp::unexpected(care_error::singular_r);
+    return qr_R;
 }
 
 template <typename Scalar, std::size_t NX, std::size_t NU>
@@ -56,13 +76,10 @@ ctrlpp::expected<Eigen::Matrix<Scalar, 2 * int(NX), 2 * int(NX)>, care_error> bu
     if(!A.allFinite() || !B.allFinite() || !Q.allFinite() || !R.allFinite())
         return ctrlpp::unexpected(care_error::non_finite_input);
 
-    // Without the reciprocal-pivot test a rank-deficient R gets a least-squares solve, and the Hamiltonian then
-    // poses a different problem from the one the caller defined.
-    auto qr_R = R.colPivHouseholderQr();
-    qr_R.setThreshold(Scalar{static_cast<int>(NU)} * std::numeric_limits<Scalar>::epsilon());
-    if(!qr_R.isInvertible())
-        return ctrlpp::unexpected(care_error::singular_r);
-    const Eigen::Matrix<Scalar, n, n> S = (B * qr_R.solve(Eigen::Matrix<Scalar, int(NU), int(NX)>(B.transpose()))).eval();
+    const auto qr_R = factor_care_r<Scalar, NU>(R);
+    if(!qr_R)
+        return ctrlpp::unexpected(qr_R.error());
+    const Eigen::Matrix<Scalar, n, n> S = (B * qr_R->solve(Eigen::Matrix<Scalar, int(NU), int(NX)>(B.transpose()))).eval();
 
     Eigen::Matrix<Scalar, 2 * n, 2 * n> H;
     H.template block<n, n>(0, 0) = A;

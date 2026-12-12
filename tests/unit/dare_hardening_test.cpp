@@ -91,30 +91,30 @@ TEST_CASE("DARE cross-weight overload classifies every non-finite operand", "[da
     Eigen::Matrix<double, 2, 1> N;
     N << 0.1, 0.2;
 
-    auto require_non_finite = [](auto const &a, auto const &b, auto const &q, auto const &r, auto const &n)
+    auto require_non_finite = [](auto const& a, auto const& b, auto const& q, auto const& r, auto const& n)
     {
         auto const result = ctrlpp::dare<double, 2, 1>(a, b, q, r, n);
         REQUIRE_FALSE(result.has_value());
         CHECK(result.error() == ctrlpp::dare_error::non_finite_input);
     };
 
-    auto bad_A  = A;
+    auto bad_A = A;
     bad_A(0, 0) = std::numeric_limits<double>::quiet_NaN();
     require_non_finite(bad_A, B, Q, R, N);
 
-    auto bad_B  = B;
+    auto bad_B = B;
     bad_B(0, 0) = std::numeric_limits<double>::infinity();
     require_non_finite(A, bad_B, Q, R, N);
 
-    auto bad_Q  = Q;
+    auto bad_Q = Q;
     bad_Q(0, 0) = -std::numeric_limits<double>::infinity();
     require_non_finite(A, B, bad_Q, R, N);
 
-    auto bad_R  = R;
+    auto bad_R = R;
     bad_R(0, 0) = std::numeric_limits<double>::quiet_NaN();
     require_non_finite(A, B, Q, bad_R, N);
 
-    auto bad_N  = N;
+    auto bad_N = N;
     bad_N(0, 0) = std::numeric_limits<double>::infinity();
     require_non_finite(A, B, Q, R, bad_N);
 }
@@ -166,8 +166,8 @@ TEST_CASE("DARE refuses a rank-deficient R instead of solving a different proble
     A << 1.0, 1.0, 0.0, 1.0;
     Eigen::Matrix<double, 2, 2> B;
     B << 0.5, 0.0, 1.0, 1.0;
-    auto Q  = Eigen::Matrix<double, 2, 2>::Identity();
-    auto R  = Eigen::Matrix<double, 2, 2>::Zero().eval();
+    auto Q = Eigen::Matrix<double, 2, 2>::Identity();
+    auto R = Eigen::Matrix<double, 2, 2>::Zero().eval();
     R(0, 0) = 1.0; // rank 1 of 2, and every entry finite
 
     REQUIRE(R.allFinite());
@@ -216,7 +216,7 @@ TEST_CASE("DARE separates an ill-conditioned R from a rank-deficient one", "[dar
     for(const double conditioning : {1e2, 1e4, 1e6, 1e7, 1e8, 1e9, 1e10, 1e12})
     {
         CAPTURE(conditioning);
-        auto R            = ctrlpp::test::ill_conditioned_2x2<double>(conditioning);
+        auto R = ctrlpp::test::ill_conditioned_2x2<double>(conditioning);
         auto const result = ctrlpp::dare<double, 2, 2>(A, B, Q, R);
 
         if(result.has_value())
@@ -225,8 +225,7 @@ TEST_CASE("DARE separates an ill-conditioned R from a rank-deficient one", "[dar
             CHECK(conditioning <= 1e7);
             // An accepted answer keeps more than half the significand, by the
             // one shared rule, and is positive definite.
-            CHECK(ctrlpp::test::riccati_accuracy_of<double, 2, 2>(A, B, Q, R, result->P)
-                  == ctrlpp::detail::riccati_accuracy::within);
+            CHECK(ctrlpp::test::riccati_accuracy_of<double, 2, 2>(A, B, Q, R, result->P) == ctrlpp::detail::riccati_accuracy::within);
             Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, 2, 2>> pes(result->P);
             for(int i = 0; i < 2; ++i)
                 CHECK(pes.eigenvalues()(i) > 0.0);
@@ -293,7 +292,7 @@ TEST_CASE("DARE names the weight ratio that dissolves the input weighting", "[da
     // being merely lopsided, and the pose family's own accepted ceiling sits at
     // this ratio -- measured, and unchanged by the reordering above.
     const auto [Q_wide, R_wide] = weighting(1e4, 1e-4);
-    const auto wide             = ctrlpp::dare<double, 2, 1>(A, B, Q_wide, R_wide);
+    const auto wide = ctrlpp::dare<double, 2, 1>(A, B, Q_wide, R_wide);
     REQUIRE(wide.has_value());
     CHECK(wide->K.allFinite());
 }
@@ -326,8 +325,8 @@ TEST_CASE("DARE returns the gain it verified rather than one re-formed from P", 
     REQUIRE(solved.has_value());
 
     // The re-forming a caller would write, and what it produces here.
-    const auto BtP     = (B.transpose() * solved->P).eval();
-    const auto sum     = (weight + BtP * B).eval();
+    const auto BtP = (B.transpose() * solved->P).eval();
+    const auto sum = (weight + BtP * B).eval();
     const auto reformed = sum.colPivHouseholderQr().solve(BtP * A).eval();
     CHECK(sum(0, 0) == std::numeric_limits<double>::infinity());
     CHECK(reformed(0, 0) == 0.0);
@@ -378,10 +377,8 @@ TEST_CASE("DARE accuracy helper is not blind to exchanged weightings", "[dare][h
     const auto solved = ctrlpp::dare<double, 2, 2>(A, B, Q, R);
     REQUIRE(solved.has_value());
 
-    CHECK(ctrlpp::test::riccati_accuracy_of<double, 2, 2>(A, B, Q, R, solved->P)
-          == ctrlpp::detail::riccati_accuracy::within);
-    CHECK(ctrlpp::test::riccati_accuracy_of<double, 2, 2>(A, B, R, Q, solved->P)
-          != ctrlpp::detail::riccati_accuracy::within);
+    CHECK(ctrlpp::test::riccati_accuracy_of<double, 2, 2>(A, B, Q, R, solved->P) == ctrlpp::detail::riccati_accuracy::within);
+    CHECK(ctrlpp::test::riccati_accuracy_of<double, 2, 2>(A, B, R, Q, solved->P) != ctrlpp::detail::riccati_accuracy::within);
 }
 
 TEST_CASE("DARE known 2x2 solution is positive definite", "[dare][hardening][precision]")
@@ -397,7 +394,7 @@ TEST_CASE("DARE known 2x2 solution is positive definite", "[dare][hardening][pre
     auto result = ctrlpp::dare<double, 2, 1>(A, B, Q, R);
     REQUIRE(result.has_value());
 
-    auto const &P        = result->P;
+    auto const& P = result->P;
     constexpr double eps = std::numeric_limits<double>::epsilon();
 
     // The case proved P was positive definite and never that P solves anything,
@@ -438,10 +435,10 @@ TEST_CASE("DARE scalar analytical solution", "[dare][hardening][precision]")
     // which is 0.854 at the golden ratio. A residual inside the counted chain
     // therefore puts the solution inside that chain divided by 0.854. Two
     // further roundings enter on the test side, the square root and the sum.
-    double const golden         = (1.0 + std::sqrt(5.0)) / 2.0;
+    double const golden = (1.0 + std::sqrt(5.0)) / 2.0;
     double const residual_slope = (golden * golden + 2.0 * golden) / ((1.0 + golden) * (1.0 + golden));
-    constexpr int analytic_ops  = 2;
-    double const budget         = ctrlpp::test::riccati_residual_ops<1, 1> * eps * golden / residual_slope + analytic_ops * eps * golden;
+    constexpr int analytic_ops = 2;
+    double const budget = ctrlpp::test::riccati_residual_ops<1, 1> * eps * golden / residual_slope + analytic_ops * eps * golden;
 
     CAPTURE(result->P(0, 0), golden, budget);
     REQUIRE(std::abs(result->P(0, 0) - golden) <= budget);
@@ -460,7 +457,7 @@ TEST_CASE("DARE solution is positive definite for stable system", "[dare][harden
     auto result = ctrlpp::dare<double, 2, 1>(A, B, Q, R);
     REQUIRE(result.has_value());
 
-    auto const &P        = result->P;
+    auto const& P = result->P;
     constexpr double eps = std::numeric_limits<double>::epsilon();
 
     auto const res = ctrlpp::test::riccati_residual<double, 2, 1>(A, B, Q, R, P);
@@ -502,7 +499,7 @@ TEST_CASE("DARE solves an ill-conditioned but well-posed problem", "[dare][harde
     auto const result = ctrlpp::dare<double, 2, 1>(A, B, Q, R);
     REQUIRE(result.has_value());
 
-    auto const &P        = result->P;
+    auto const& P = result->P;
     constexpr double eps = std::numeric_limits<double>::epsilon();
 
     auto const res = ctrlpp::test::riccati_residual<double, 2, 1>(A, B, Q, R, P);
@@ -513,7 +510,7 @@ TEST_CASE("DARE solves an ill-conditioned but well-posed problem", "[dare][harde
     for(int i = 0; i < 2; ++i)
         CHECK(pes.eigenvalues()(i) > 0.0);
 
-    auto const K                    = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, R, P);
+    auto const K = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, R, P);
     Eigen::Matrix<double, 2, 2> Acl = (A - B * K).eval();
     Eigen::EigenSolver<Eigen::Matrix<double, 2, 2>> ces(Acl, false);
     for(int i = 0; i < 2; ++i)
@@ -547,13 +544,13 @@ TEST_CASE("DARE gain is invariant under common weight scaling", "[dare][hardenin
     std::size_t arithmetic_declines{};
     std::size_t band_samples{};
 
-    auto compare_common_scale = [&](const Eigen::Matrix<double, 2, 2> &Q, const Eigen::Matrix<double, 1, 1> &R, double common_scale)
+    auto compare_common_scale = [&](const Eigen::Matrix<double, 2, 2>& Q, const Eigen::Matrix<double, 1, 1>& R, double common_scale)
     {
         // A power-of-two divisor leaves the solver's equilibrated problem bitwise unchanged, so both posings must
         // reach the same verdict; any other divisor poses a different floating-point problem near the refusal edge.
         const double divisor = ctrlpp::detail::power_of_two_ceiling(common_scale);
-        const auto direct    = ctrlpp::dare<double, 2, 1>(A, B, Q, R);
-        const auto scaled    = ctrlpp::dare<double, 2, 1>(A, B, (Q / divisor).eval(), (R / divisor).eval());
+        const auto direct = ctrlpp::dare<double, 2, 1>(A, B, Q, R);
+        const auto scaled = ctrlpp::dare<double, 2, 1>(A, B, (Q / divisor).eval(), (R / divisor).eval());
 
         if(!direct || !scaled)
         {
@@ -570,8 +567,8 @@ TEST_CASE("DARE gain is invariant under common weight scaling", "[dare][hardenin
         }
 
         ++accepted;
-        const auto direct_gain  = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, R, direct->P);
-        const auto scaled_gain  = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, (R / divisor).eval(), scaled->P);
+        const auto direct_gain = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, R, direct->P);
+        const auto scaled_gain = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, (R / divisor).eval(), scaled->P);
         const double gain_scale = std::max(direct_gain.norm(), scaled_gain.norm());
         CAPTURE(common_scale, divisor, direct_gain, scaled_gain, gain_scale);
         CHECK((direct_gain - scaled_gain).norm() <= gain_relative_margin * gain_scale);
@@ -579,7 +576,7 @@ TEST_CASE("DARE gain is invariant under common weight scaling", "[dare][hardenin
 
     for(const double exponent : {-300.0, -200.0, -100.0, -18.0, -12.0, -6.0, 0.0, 2.0, 4.0, 6.0, 8.0, 8.2, 8.4, 8.6, 9.0, 10.0, 12.0, 18.0, 50.0, 100.0, 200.0, 300.0})
     {
-        const double state_scale      = std::pow(10.0, exponent);
+        const double state_scale = std::pow(10.0, exponent);
         Eigen::Matrix<double, 2, 2> Q = state_scale * Eigen::Matrix<double, 2, 2>::Identity();
         Eigen::Matrix<double, 1, 1> R;
         R << 0.1;
@@ -590,7 +587,7 @@ TEST_CASE("DARE gain is invariant under common weight scaling", "[dare][hardenin
 
     for(const double exponent : {-300.0, -200.0, -100.0, -18.0, -12.0, -6.0, 0.0, 2.0, 4.0, 6.0, 8.0, 10.0, 12.0, 14.0, 16.0, 18.0, 50.0, 100.0, 200.0, 300.0})
     {
-        const double input_scale      = 0.1 * std::pow(10.0, exponent);
+        const double input_scale = 0.1 * std::pow(10.0, exponent);
         Eigen::Matrix<double, 2, 2> Q = Eigen::Matrix<double, 2, 2>::Identity();
         Eigen::Matrix<double, 1, 1> R;
         R << input_scale;
@@ -616,13 +613,13 @@ TEST_CASE("DARE repairs or declines the measured state-heavy cases", "[dare][har
     // refused under FMA contraction with Eigen 3.4.1.
     constexpr double state_weight = 1e7;
 
-    const auto solved    = ctrlpp::dare<double, 2, 1>(A, B, (state_weight * Eigen::Matrix<double, 2, 2>::Identity()).eval(), R);
+    const auto solved = ctrlpp::dare<double, 2, 1>(A, B, (state_weight * Eigen::Matrix<double, 2, 2>::Identity()).eval(), R);
     const auto reference = ctrlpp::dare<double, 2, 1>(A, B, Eigen::Matrix<double, 2, 2>::Identity(), (R / state_weight).eval());
     REQUIRE(solved.has_value());
     REQUIRE(reference.has_value());
 
-    const auto solved_gain            = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, R, solved->P);
-    const auto reference_gain         = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, (R / state_weight).eval(), reference->P);
+    const auto solved_gain = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, R, solved->P);
+    const auto reference_gain = ctrlpp::test::riccati_gain<double, 2, 1>(A, B, (R / state_weight).eval(), reference->P);
     const double gain_relative_margin = ctrlpp::test::riccati_gain_agreement_margin<double, 2, 1>();
     CHECK((solved_gain - reference_gain).norm() <= gain_relative_margin * reference_gain.norm());
 
@@ -642,7 +639,7 @@ TEST_CASE("DARE preserves comfortable common-scaled problems", "[dare][hardening
     for(int exponent = -12; exponent <= 7; ++exponent)
     {
         const double scale = std::pow(10.0, static_cast<double>(exponent));
-        const auto Q       = (scale * Eigen::Matrix<double, 2, 2>::Identity()).eval();
+        const auto Q = (scale * Eigen::Matrix<double, 2, 2>::Identity()).eval();
         Eigen::Matrix<double, 1, 1> R;
         R << scale;
         const auto result = ctrlpp::dare<double, 2, 1>(A, B, Q, R);
@@ -689,7 +686,7 @@ auto weight_at(double scale) -> Eigen::Matrix<double, 1, 1>
 /// leaves the top of the range while the answer is still perfectly
 /// representable, so forming that ratio first is what makes the oracle usable
 /// across the whole range instead of only the middle of it.
-auto scale_free_gain(const scalar_pose &pose, double P, double common_scale) -> double
+auto scale_free_gain(const scalar_pose& pose, double P, double common_scale) -> double
 {
     const double p = P / common_scale;
     return (pose.B(0, 0) * p * pose.A(0, 0)) / (1.0 + pose.B(0, 0) * p * pose.B(0, 0));
@@ -707,6 +704,7 @@ auto is_enumerated_dare_error(ctrlpp::dare_error error) -> bool
         case ctrlpp::dare_error::non_psd_solution:
         case ctrlpp::dare_error::schur_failed:
         case ctrlpp::dare_error::arithmetic_limit:
+        case ctrlpp::dare_error::non_positive_definite_r:
             return true;
     }
     return false;
@@ -732,7 +730,7 @@ TEST_CASE("DARE carries a representable common-scaled pose", "[dare][hardening][
     // below; the solve refused it because a squared quantity left the top of the
     // range while the evidence was being formed, not because the answer was
     // unrepresentable.
-    const auto pose        = common_scale_pose();
+    const auto pose = common_scale_pose();
     const auto unit_weight = weight_at(1.0);
 
     const auto unit = ctrlpp::dare<double, 1, 1>(pose.A, pose.B, unit_weight, unit_weight);
@@ -742,8 +740,8 @@ TEST_CASE("DARE carries a representable common-scaled pose", "[dare][hardening][
     const double relative_margin = ctrlpp::test::riccati_gain_agreement_margin<double, 1, 1>();
 
     const double common_scale = 1e155;
-    const auto weight         = weight_at(common_scale);
-    const auto scaled         = ctrlpp::dare<double, 1, 1>(pose.A, pose.B, weight, weight);
+    const auto weight = weight_at(common_scale);
+    const auto scaled = ctrlpp::dare<double, 1, 1>(pose.A, pose.B, weight, weight);
     REQUIRE(scaled.has_value());
 
     // The answer is the unit-scale answer moved by the common factor.
@@ -771,7 +769,7 @@ TEST_CASE("DARE accepts inside the representable ceiling and declines outside it
     // value divided by the unit-scale answer's largest entry. Nothing here pins
     // the transition as an equality: acceptance is asserted inside the derived
     // ceiling and an enumerated decline outside it.
-    const auto pose        = common_scale_pose();
+    const auto pose = common_scale_pose();
     const auto unit_weight = weight_at(1.0);
 
     const auto unit = ctrlpp::dare<double, 1, 1>(pose.A, pose.B, unit_weight, unit_weight);
@@ -816,7 +814,7 @@ TEST_CASE("DARE holds the common-scale identity across the representable range",
     // stored pair by its own input weighting is the same common rescale the
     // identity is about, so the twin is the right reference at every point,
     // faithful pose or not.
-    const auto pose              = common_scale_pose();
+    const auto pose = common_scale_pose();
     const double relative_margin = ctrlpp::test::riccati_gain_agreement_margin<double, 1, 1>();
 
     // The magnitude the previous verification stopped at on the equal-weight
@@ -834,7 +832,7 @@ TEST_CASE("DARE holds the common-scale identity across the representable range",
         {
             for(int step = -323; step <= 308; ++step)
             {
-                const int exponent        = ascending ? step : -step + (-323 + 308);
+                const int exponent = ascending ? step : -step + (-323 + 308);
                 const double common_scale = std::pow(10.0, static_cast<double>(exponent));
                 CAPTURE(ratio, ascending, exponent, common_scale);
 
@@ -867,7 +865,7 @@ TEST_CASE("DARE holds the common-scale identity across the representable range",
 
                 ++tally.compared;
                 const double reference_gain = scale_free_gain(pose, twin->P(0, 0), 1.0);
-                const double implied_gain   = scale_free_gain(pose, result->P(0, 0), common_scale);
+                const double implied_gain = scale_free_gain(pose, result->P(0, 0), common_scale);
                 CAPTURE(reference_gain, implied_gain, result->P(0, 0));
                 CHECK(std::abs(implied_gain - reference_gain) <= relative_margin * std::abs(reference_gain));
             }
@@ -923,9 +921,9 @@ TEST_CASE("DARE keeps the band whose only failing check is the gain's own scale"
     const auto unit = ctrlpp::dare<double, 1, 1>(pose.A, pose.B, weight_at(1.0), weight_at(1.0));
     REQUIRE(unit.has_value());
 
-    const double p_unit  = unit->P(0, 0);
+    const double p_unit = unit->P(0, 0);
     const double ceiling = std::numeric_limits<double>::max() / p_unit;
-    const double margin  = ctrlpp::test::riccati_gain_agreement_margin<double, 1, 1>();
+    const double margin = ctrlpp::test::riccati_gain_agreement_margin<double, 1, 1>();
 
     int in_band = 0;
     for(double scale = ceiling; scale > 1.0; scale /= 2.0)
@@ -945,7 +943,7 @@ TEST_CASE("DARE keeps the band whose only failing check is the gain's own scale"
         // pipeline at that weight.
         const double divisor = ctrlpp::detail::dare_weight_scale<double, 1, 1>(weight, weight);
         const auto weight_eq = weight_at(scale / divisor);
-        const auto operands  = ctrlpp::detail::factor_dare_symplectic_operands<double, 1, 1>(pose.A, pose.B, weight_eq);
+        const auto operands = ctrlpp::detail::factor_dare_symplectic_operands<double, 1, 1>(pose.A, pose.B, weight_eq);
         REQUIRE(operands.has_value());
         const auto symplectic = ctrlpp::detail::build_dare_symplectic<double, 1>(pose.A, weight_eq, *operands);
         REQUIRE(symplectic.has_value());
@@ -974,9 +972,9 @@ TEST_CASE("DARE original-scale residual guard still asserts where a squared magn
     // rescale keeps them meaningful, which is checked here by handing the
     // verification a matrix that does NOT solve the equation and requiring it to
     // say so at exactly that scale.
-    const auto pose           = common_scale_pose();
+    const auto pose = common_scale_pose();
     const double common_scale = 1e-200;
-    const auto weight         = weight_at(common_scale);
+    const auto weight = weight_at(common_scale);
 
     const auto solved = ctrlpp::dare<double, 1, 1>(pose.A, pose.B, weight, weight);
     REQUIRE(solved.has_value());
@@ -993,7 +991,7 @@ TEST_CASE("DARE original-scale residual guard still asserts where a squared magn
 
     // And the degenerate reading is gone at the source: the residual scale this
     // pose produces is nonzero, where a plain sum of squares gives exactly zero.
-    const auto plain_scale    = solved->P.norm();
+    const auto plain_scale = solved->P.norm();
     const auto resolved_scale = ctrlpp::detail::resolve_magnitude(solved->P);
     CAPTURE(plain_scale, resolved_scale.value);
     CHECK(plain_scale == 0.0);
@@ -1019,8 +1017,7 @@ TEST_CASE("DARE keeps the two poses its randomized oracle used to abort on", "[d
     // what is asserted: not a residual, which cannot tell a right answer from a
     // wrong one on this population, but the retained accuracy of the answer.
     auto keeps_more_than_half_the_significand =
-        [](const Eigen::Matrix<double, 2, 2>& A, const Eigen::Matrix<double, 2, 1>& B,
-           const Eigen::Matrix<double, 2, 2>& Q, const Eigen::Matrix<double, 1, 1>& R)
+            [](const Eigen::Matrix<double, 2, 2>& A, const Eigen::Matrix<double, 2, 1>& B, const Eigen::Matrix<double, 2, 2>& Q, const Eigen::Matrix<double, 1, 1>& R)
     {
         const auto solved = ctrlpp::dare<double, 2, 1>(A, B, Q, R);
         REQUIRE(solved.has_value());
@@ -1028,8 +1025,7 @@ TEST_CASE("DARE keeps the two poses its randomized oracle used to abort on", "[d
         // The one rule, quoted. Both poses keep more than half the significand,
         // so both are accepted, and the shared verdict says so directly rather
         // than by inference from the solver having returned a value.
-        CHECK(ctrlpp::test::riccati_accuracy_of<double, 2, 1>(A, B, Q, R, solved->P)
-              == ctrlpp::detail::riccati_accuracy::within);
+        CHECK(ctrlpp::test::riccati_accuracy_of<double, 2, 1>(A, B, Q, R, solved->P) == ctrlpp::detail::riccati_accuracy::within);
 
         Eigen::SelfAdjointEigenSolver<Eigen::Matrix<double, 2, 2>> pes(solved->P);
         for(int i = 0; i < 2; ++i)

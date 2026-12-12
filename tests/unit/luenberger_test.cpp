@@ -14,7 +14,6 @@
 #include <complex>
 #include <algorithm>
 
-
 TEST_CASE("luenberger observer convergence with known gain")
 {
     // Simple 2-state system: x(k+1) = A x(k) + B u(k), y(k) = C x(k)
@@ -131,7 +130,7 @@ TEST_CASE("place refuses an uncontrollable pair")
     A << 1.0, 0.0, 0.0, 2.0;
     Eigen::Matrix<double, 2, 1> B;
     B << 0.0,
-        0.0; // Zero B = uncontrollable
+            0.0; // Zero B = uncontrollable
 
     std::array<std::complex<double>, 2> desired = {std::complex<double>{-1.0, 0.0}, std::complex<double>{-2.0, 0.0}};
 
@@ -314,8 +313,7 @@ TEST_CASE("place 3-state system with complex conjugate pair")
     Eigen::Matrix<double, 3, 1> B;
     B << 0.0, 0.0, 1.0;
 
-    std::array<std::complex<double>, 3> desired = {
-        std::complex<double>{-2.0, 0.0}, std::complex<double>{-1.0, 1.0}, std::complex<double>{-1.0, -1.0}};
+    std::array<std::complex<double>, 3> desired = {std::complex<double>{-2.0, 0.0}, std::complex<double>{-1.0, 1.0}, std::complex<double>{-1.0, -1.0}};
 
     auto result = ctrlpp::place<double, 3, 1>(A, B, desired);
     REQUIRE(result.has_value());
@@ -327,7 +325,8 @@ TEST_CASE("place 3-state system with complex conjugate pair")
 
     // Sort eigenvalues and desired by real then imaginary
     std::array<std::complex<double>, 3> computed = {evals(0), evals(1), evals(2)};
-    auto sort_fn = [](auto a, auto b) {
+    auto sort_fn = [](auto a, auto b)
+    {
         if(std::abs(a.real() - b.real()) > 1e-6)
             return a.real() < b.real();
         return a.imag() < b.imag();
@@ -383,8 +382,8 @@ TEST_CASE("place classifies each non-finite operand before numerical tests")
     Eigen::Matrix<double, 2, 1> B;
     B << 0.0, 1.0;
     std::array<std::complex<double>, 2> poles{
-        std::complex<double>{-1.0, 1.0},
-        std::complex<double>{-1.0, -1.0},
+            std::complex<double>{-1.0, 1.0},
+            std::complex<double>{-1.0, -1.0},
     };
 
     auto bad_A = A;
@@ -411,8 +410,7 @@ TEST_CASE("place classifies each non-finite operand before numerical tests")
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error() == ctrlpp::place_error::non_finite_input);
 
-    result = ctrlpp::place<double, 2, 1>(
-        A, B, poles, std::numeric_limits<double>::quiet_NaN());
+    result = ctrlpp::place<double, 2, 1>(A, B, poles, std::numeric_limits<double>::quiet_NaN());
     REQUIRE_FALSE(result.has_value());
     CHECK(result.error() == ctrlpp::place_error::non_finite_input);
 }
@@ -424,8 +422,8 @@ TEST_CASE("place_observer forwards non-finite system and pole diagnoses")
     Eigen::Matrix<double, 1, 2> C;
     C << 1.0, 0.0;
     std::array<std::complex<double>, 2> poles{
-        std::complex<double>{0.3, 0.0},
-        std::complex<double>{0.2, 0.0},
+            std::complex<double>{0.3, 0.0},
+            std::complex<double>{0.2, 0.0},
     };
 
     auto bad_A = A;
@@ -475,8 +473,7 @@ TEST_CASE("place and place_observer refuse an unsupported channel count structur
     // formula does not cover these shapes at all, so no choice of data or poles
     // makes them succeed. Its own enumerator says so, because telling a caller
     // to change the poles here would send them after something that cannot help.
-    std::array<std::complex<double>, 2> desired = {std::complex<double>{-1.0, 0.0},
-                                                   std::complex<double>{-2.0, 0.0}};
+    std::array<std::complex<double>, 2> desired = {std::complex<double>{-1.0, 0.0}, std::complex<double>{-2.0, 0.0}};
 
     Eigen::Matrix<double, 2, 2> A;
     A << 0.0, 1.0, -2.0, -3.0;
@@ -490,4 +487,42 @@ TEST_CASE("place and place_observer refuse an unsupported channel count structur
     auto const L = ctrlpp::place_observer<double, 2, 2>(A, C_multi, desired);
     REQUIRE_FALSE(L.has_value());
     CHECK(L.error() == ctrlpp::place_error::multi_output_not_supported);
+}
+
+// @cite franklin2015 -- Franklin, Powell & Emami-Naeini, "Feedback Control of Dynamic Systems", 2015, Example 7.15, p. 470
+TEST_CASE("place reproduces Ackermann's gain for the undamped oscillator", "[place][oracle]")
+{
+    for(const double w0 : {1.0, 3.0})
+    {
+        CAPTURE(w0);
+        Eigen::Matrix<double, 2, 2> A;
+        A << 0.0, 1.0, -w0 * w0, 0.0;
+        Eigen::Matrix<double, 2, 1> B;
+        B << 0.0, 1.0;
+        const std::array<std::complex<double>, 2> poles{std::complex<double>{-2.0 * w0, 0.0}, std::complex<double>{-2.0 * w0, 0.0}};
+
+        auto K = ctrlpp::place<double, 2, 1>(A, B, poles);
+        REQUIRE(K.has_value());
+        CHECK_THAT((*K)(0, 0), Catch::Matchers::WithinRel(3.0 * w0 * w0, 1e-12));
+        CHECK_THAT((*K)(0, 1), Catch::Matchers::WithinRel(4.0 * w0, 1e-12));
+    }
+}
+
+// @cite astrom1997 -- Astrom & Wittenmark, "Computer-Controlled Systems: Theory and Design", 1997, Sec. 4.3, Example 4.5, p. 132
+TEST_CASE("place reproduces the deadbeat gain of the sampled double integrator", "[place][oracle]")
+{
+    for(const double h : {1.0, 0.1})
+    {
+        CAPTURE(h);
+        Eigen::Matrix<double, 2, 2> Phi;
+        Phi << 1.0, h, 0.0, 1.0;
+        Eigen::Matrix<double, 2, 1> Gamma;
+        Gamma << h * h / 2.0, h;
+        const std::array<std::complex<double>, 2> poles{std::complex<double>{0.0, 0.0}, std::complex<double>{0.0, 0.0}};
+
+        auto L = ctrlpp::place<double, 2, 1>(Phi, Gamma, poles);
+        REQUIRE(L.has_value());
+        CHECK_THAT((*L)(0, 0), Catch::Matchers::WithinRel(1.0 / (h * h), 1e-12));
+        CHECK_THAT((*L)(0, 1), Catch::Matchers::WithinRel(3.0 / (2.0 * h), 1e-12));
+    }
 }

@@ -1,11 +1,10 @@
 #include "ctrlpp/control/dare.h"
 
-
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
 #include <cmath>
-
+#include <limits>
 
 TEST_CASE("dare scalar integrator golden ratio")
 {
@@ -279,4 +278,26 @@ TEST_CASE("dare singular A returns dare_error::singular_a")
     A_ok << 1.0, 1.0, 0.0, 1.0;
     auto result_ok = ctrlpp::dare<double, 2, 1>(A_ok, B, Q, R);
     REQUIRE(result_ok.has_value());
+}
+
+// The pose has the closed form P = (1 + sqrt 5) / 2 Q, which substitutes into A'PA - P - A'PB (R + B'PB)^-1 B'PA + Q = 0.
+TEST_CASE("dare reproduces a closed-form two-state solution in double and float", "[dare][oracle]")
+{
+    Eigen::Matrix<double, 2, 2> A;
+    A << 4.0, 3.0, -4.5, -3.5;
+    Eigen::Matrix<double, 2, 1> B;
+    B << 1.0, -1.0;
+    Eigen::Matrix<double, 2, 2> Q;
+    Q << 9.0, 6.0, 6.0, 4.0;
+    Eigen::Matrix<double, 1, 1> R;
+    R << 1.0;
+    const Eigen::Matrix<double, 2, 2> P_exact = (1.0 + std::sqrt(5.0)) / 2.0 * Q;
+
+    auto result = ctrlpp::dare<double, 2, 1>(A, B, Q, R);
+    REQUIRE(result.has_value());
+    CHECK((result->P - P_exact).norm() <= 1e2 * std::numeric_limits<double>::epsilon() * P_exact.norm());
+
+    auto single = ctrlpp::dare<float, 2, 1>(A.cast<float>().eval(), B.cast<float>().eval(), Q.cast<float>().eval(), R.cast<float>().eval());
+    REQUIRE(single.has_value());
+    CHECK((single->P.cast<double>() - P_exact).norm() <= std::sqrt(double{std::numeric_limits<float>::epsilon()}) * P_exact.norm());
 }

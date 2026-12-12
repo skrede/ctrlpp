@@ -1,4 +1,5 @@
 #include "hardening_helpers.h"
+#include "ctrlpp/control/lqr.h"
 #include "ctrlpp/control/dare.h"
 
 #include <catch2/catch_test_macros.hpp>
@@ -8,6 +9,7 @@
 
 #include <cmath>
 #include <limits>
+#include <initializer_list>
 
 TEST_CASE("DARE refuses an exactly uncontrollable unstable mode as singular_u11", "[dare][error]")
 {
@@ -18,7 +20,7 @@ TEST_CASE("DARE refuses an exactly uncontrollable unstable mode as singular_u11"
     // without the reader having to work it out.
     Eigen::Matrix<double, 2, 2> A;
     A << 0x1p+1, 0x0p+0, // diag(2, 1/2)
-        0x0p+0, 0x1p-1;
+            0x0p+0, 0x1p-1;
     Eigen::Matrix<double, 2, 1> B;
     B << 0x0p+0, 0x1p+0;
     Eigen::Matrix<double, 2, 2> Q = Eigen::Matrix<double, 2, 2>::Identity();
@@ -185,4 +187,38 @@ TEST_CASE("DARE arithmetic_limit enumerator is reachable at compile time", "[dar
     constexpr ctrlpp::dare_error e = ctrlpp::dare_error::arithmetic_limit;
     (void)e;
     CHECK(static_cast<int>(ctrlpp::dare_error::arithmetic_limit) >= 0);
+}
+
+TEST_CASE("dare solves the equation for an indefinite R, and lqr_gain refuses only an indefinite cost Hessian", "[dare][lqr][error]")
+{
+    Eigen::Matrix<double, 1, 1> A;
+    A << 0.5;
+    Eigen::Matrix<double, 1, 1> B;
+    B << 1.0;
+    Eigen::Matrix<double, 1, 1> Q;
+    Q << 1.0;
+    Eigen::Matrix<double, 1, 1> R;
+    R << -0.1;
+    const Eigen::Matrix<double, 1, 1> N = Eigen::Matrix<double, 1, 1>::Zero();
+
+    // R + B'PB = 0.872 > 0, so the cost is strictly convex and the gain is the minimizing one despite R < 0.
+    const auto solved = ctrlpp::dare<double, 1, 1>(A, B, Q, R);
+    REQUIRE(solved.has_value());
+    CHECK(std::abs(solved->P(0, 0) / 0.972133466268 - 1.0) < 1e-11);
+    const auto gain = ctrlpp::lqr_gain<double, 1, 1>(A, B, Q, R);
+    REQUIRE(gain.has_value());
+    CHECK(std::abs((*gain)(0, 0) - solved->K(0, 0)) <= 1e-14);
+    REQUIRE(ctrlpp::lqr_gain<double, 1, 1>(A, B, Q, R, N).has_value());
+
+    // Here P = 1.3765 is stabilizing but R + B'PB = -0.914, so the cost is unbounded below in the first input.
+    B << 0.25;
+    R << -1.0;
+    const auto indefinite = ctrlpp::dare<double, 1, 1>(A, B, Q, R);
+    REQUIRE(indefinite.has_value());
+    CHECK(std::abs(indefinite->P(0, 0) / 1.37652461702 - 1.0) < 1e-10);
+    for(const auto& refused : {ctrlpp::lqr_gain<double, 1, 1>(A, B, Q, R), ctrlpp::lqr_gain<double, 1, 1>(A, B, Q, R, N)})
+    {
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error() == ctrlpp::dare_error::non_positive_definite_r);
+    }
 }

@@ -69,6 +69,8 @@ std::string_view name_of(ctrlpp::dare_error e)
             return "schur_failed";
         case ctrlpp::dare_error::arithmetic_limit:
             return "arithmetic_limit";
+        case ctrlpp::dare_error::non_positive_definite_r:
+            return "non_positive_definite_r";
     }
     return "unknown";
 }

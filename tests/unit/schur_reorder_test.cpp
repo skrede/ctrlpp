@@ -1,6 +1,5 @@
 #include "ctrlpp/detail/schur_reorder.h"
 
-
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/matchers/catch_matchers_floating_point.hpp>
 
@@ -10,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <complex>
+#include <algorithm>
 
 using Catch::Matchers::WithinAbs;
 
@@ -30,24 +30,21 @@ auto orthogonality_residual(const Eigen::Matrix<Scalar, N, N>& U) -> Scalar
 }
 
 template <typename Scalar>
-auto eigenvalue_set_2x2(Scalar a, Scalar b, Scalar c, Scalar d)
-    -> std::pair<std::complex<Scalar>, std::complex<Scalar>>
+auto eigenvalue_set_2x2(Scalar a, Scalar b, Scalar c, Scalar d) -> std::pair<std::complex<Scalar>, std::complex<Scalar>>
 {
-    const Scalar tr    = a + d;
-    const Scalar det   = a * d - b * c;
+    const Scalar tr = a + d;
+    const Scalar det = a * d - b * c;
     const Scalar discr = tr * tr / Scalar{4} - det;
-    if (discr >= Scalar{0})
+    if(discr >= Scalar{0})
     {
         const Scalar s = std::sqrt(discr);
-        return {std::complex<Scalar>(tr / Scalar{2} + s, Scalar{0}),
-                std::complex<Scalar>(tr / Scalar{2} - s, Scalar{0})};
+        return {std::complex<Scalar>(tr / Scalar{2} + s, Scalar{0}), std::complex<Scalar>(tr / Scalar{2} - s, Scalar{0})};
     }
     const Scalar im = std::sqrt(-discr);
-    return {std::complex<Scalar>(tr / Scalar{2},  im),
-            std::complex<Scalar>(tr / Scalar{2}, -im)};
+    return {std::complex<Scalar>(tr / Scalar{2}, im), std::complex<Scalar>(tr / Scalar{2}, -im)};
 }
 
-}  // anonymous namespace
+} // anonymous namespace
 
 TEST_CASE("schur_reorder policy tag types are empty structs")
 {
@@ -73,12 +70,12 @@ TEST_CASE("standardize_2x2_block brings general block to Murnaghan canonical for
     constexpr int N = 3;
     using Mat = Eigen::Matrix<double, N, N>;
     Mat T = Mat::Zero();
-    // General 2x2 block with real eigenvalue pair at positions (0, 1)
+    // A block whose eigenvalues are the complex pair 0.5 +- 0.98i, at positions (0, 1).
     T(0, 0) = 0.7;
     T(0, 1) = 2.0;
     T(1, 0) = -0.5;
     T(1, 1) = 0.3;
-    T(2, 2) = 1.5;  // off-block scalar, should remain unchanged
+    T(2, 2) = 1.5; // off-block scalar, should remain unchanged
     Mat U = Mat::Identity();
 
     const auto eigs_before = eigenvalue_set_2x2(T(0, 0), T(0, 1), T(1, 0), T(1, 1));
@@ -89,11 +86,11 @@ TEST_CASE("standardize_2x2_block brings general block to Murnaghan canonical for
     ctrlpp::detail::standardize_2x2_block<double, N>(T, U, 0);
 
     // Eigenvalues preserved: sum (trace) and product (determinant) of the block.
-    const double tr_after  = T(0, 0) + T(1, 1);
+    const double tr_after = T(0, 0) + T(1, 1);
     const double det_after = T(0, 0) * T(1, 1) - T(0, 1) * T(1, 0);
     const double tr_before = std::real(eigs_before.first + eigs_before.second);
     const double det_before = std::real(eigs_before.first * eigs_before.second);
-    CHECK_THAT(tr_after,  WithinAbs(tr_before, 10 * eps * scale));
+    CHECK_THAT(tr_after, WithinAbs(tr_before, 10 * eps * scale));
     CHECK_THAT(det_after, WithinAbs(det_before, 10 * eps * scale));
 
     // U orthogonality preserved.
@@ -102,16 +99,40 @@ TEST_CASE("standardize_2x2_block brings general block to Murnaghan canonical for
     // Unrelated entries (outside the 2x2 block) are untouched.
     CHECK_THAT(T(2, 2), WithinAbs(T_before(2, 2), 10 * eps * scale));
 
-    // For this real-eigenvalue seed, the canonical form is upper-triangular (c -> 0)
-    // or opposite-sign off-diagonals. Verify at least one canonical invariant holds.
-    const bool opposite_signs =
-        (T(0, 1) > 0.0 && T(1, 0) < 0.0) || (T(0, 1) < 0.0 && T(1, 0) > 0.0);
-    const bool c_zeroed = std::abs(T(1, 0)) < 10 * eps * scale;
-    CHECK((opposite_signs || c_zeroed));
+    // A complex pair's canonical form has equal diagonal entries and off-diagonals of opposite sign.
+    const bool opposite_signs = (T(0, 1) > 0.0 && T(1, 0) < 0.0) || (T(0, 1) < 0.0 && T(1, 0) > 0.0);
+    CHECK(opposite_signs);
+    CHECK_THAT(T(0, 0), WithinAbs(T(1, 1), 10 * eps * scale));
 
     // Similarity identity U^T * T_before * U == T_new must hold.
     Mat reconstructed = U.transpose() * T_before * U;
     CHECK((reconstructed - T).norm() < 100 * eps * scale);
+}
+
+TEST_CASE("standardize_2x2_block triangularizes a block with a real eigenvalue pair")
+{
+    constexpr int N = 3;
+    using Mat = Eigen::Matrix<double, N, N>;
+    Mat T = Mat::Zero();
+    // Off-diagonals of equal sign give the real pair 0.5 +- sqrt(1.04).
+    T(0, 0) = 0.7;
+    T(0, 1) = 2.0;
+    T(1, 0) = 0.5;
+    T(1, 1) = 0.3;
+    T(2, 2) = 1.5;
+    Mat U = Mat::Identity();
+    const Mat T_before = T;
+    const double scale = infinity_norm(T);
+    const double eps = std::numeric_limits<double>::epsilon();
+
+    ctrlpp::detail::standardize_2x2_block<double, N>(T, U, 0);
+
+    CHECK(std::abs(T(1, 0)) <= 4 * eps * scale);
+    const double root = std::sqrt(1.04);
+    CHECK_THAT(std::max(T(0, 0), T(1, 1)), WithinAbs(0.5 + root, 10 * eps * scale));
+    CHECK_THAT(std::min(T(0, 0), T(1, 1)), WithinAbs(0.5 - root, 10 * eps * scale));
+    CHECK(orthogonality_residual(U) < 10 * eps * N);
+    CHECK(((U.transpose() * T_before * U) - T).norm() < 100 * eps * scale);
 }
 
 TEST_CASE("standardize_2x2_block is a no-op when subdiagonal is already zero")
@@ -119,8 +140,7 @@ TEST_CASE("standardize_2x2_block is a no-op when subdiagonal is already zero")
     constexpr int N = 2;
     using Mat = Eigen::Matrix<double, N, N>;
     Mat T;
-    T << 2.0, 3.0,
-         0.0, 1.0;
+    T << 2.0, 3.0, 0.0, 1.0;
     Mat U = Mat::Identity();
     const Mat T_before = T;
     const Mat U_before = U;
@@ -139,8 +159,7 @@ TEST_CASE("standardize_2x2_block preserves complex-conjugate pair structure")
     constexpr int N = 2;
     using Mat = Eigen::Matrix<double, N, N>;
     Mat T;
-    T << 0.3, -0.5,
-         0.5,  0.3;   // already standardised complex pair
+    T << 0.3, -0.5, 0.5, 0.3; // already standardised complex pair
     Mat U = Mat::Identity();
 
     const auto eigs_before = eigenvalue_set_2x2(T(0, 0), T(0, 1), T(1, 0), T(1, 1));
@@ -157,8 +176,7 @@ TEST_CASE("standardize_2x2_block preserves complex-conjugate pair structure")
 
     // |b|*|c| equals |lambda_im|^2.
     const double im_sq = std::imag(eigs_before.first) * std::imag(eigs_before.first);
-    CHECK_THAT(std::abs(T(0, 1)) * std::abs(T(1, 0)),
-               WithinAbs(im_sq, 10 * eps * scale));
+    CHECK_THAT(std::abs(T(0, 1)) * std::abs(T(1, 0)), WithinAbs(im_sq, 10 * eps * scale));
 
     CHECK(orthogonality_residual(U) < 10 * eps * N);
 }
@@ -203,8 +221,7 @@ TEST_CASE("swap 1x1/1x1 blocks preserves eigenvalues and orthogonal U")
     constexpr int N = 2;
     using Mat = Eigen::Matrix<double, N, N>;
     Mat T;
-    T << 2.0, 1.0,
-         0.0, 0.5;
+    T << 2.0, 1.0, 0.0, 0.5;
     Mat U = Mat::Identity();
     const Mat T_before = T;
     const double scale = infinity_norm(T);
@@ -212,8 +229,7 @@ TEST_CASE("swap 1x1/1x1 blocks preserves eigenvalues and orthogonal U")
 
     double pivot_ratio = 0.0;
     ctrlpp::detail::pivot_ratio_conditioning tag{};
-    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(
-        T, U, 0, 1, 1, tag, pivot_ratio);
+    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(T, U, 0, 1, 1, tag, pivot_ratio);
 
     REQUIRE(ok);
     CHECK_THAT(T(0, 0), WithinAbs(0.5, 10 * eps * scale));
@@ -246,8 +262,7 @@ TEST_CASE("swap 1x1/2x2 blocks preserves eigenvalue multiset")
 
     double pivot_ratio = 0.0;
     ctrlpp::detail::pivot_ratio_conditioning tag{};
-    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(
-        T, U, 0, 1, 2, tag, pivot_ratio);
+    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(T, U, 0, 1, 2, tag, pivot_ratio);
 
     REQUIRE(ok);
     CHECK(pivot_ratio > eps);
@@ -287,8 +302,7 @@ TEST_CASE("swap 2x2/1x1 blocks preserves eigenvalue multiset")
 
     double pivot_ratio = 0.0;
     ctrlpp::detail::pivot_ratio_conditioning tag{};
-    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(
-        T, U, 0, 2, 1, tag, pivot_ratio);
+    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(T, U, 0, 2, 1, tag, pivot_ratio);
 
     REQUIRE(ok);
     CHECK(pivot_ratio > eps);
@@ -333,15 +347,14 @@ TEST_CASE("swap 2x2/2x2 blocks -- the hard case")
 
     double pivot_ratio = 0.0;
     ctrlpp::detail::pivot_ratio_conditioning tag{};
-    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(
-        T, U, 0, 2, 2, tag, pivot_ratio);
+    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(T, U, 0, 2, 2, tag, pivot_ratio);
 
     REQUIRE(ok);
     CHECK(pivot_ratio > eps);
 
     // Post-swap: (2:4, 0:2) should be zero.
-    for (int i = 2; i < 4; ++i)
-        for (int j = 0; j < 2; ++j)
+    for(int i = 2; i < 4; ++i)
+        for(int j = 0; j < 2; ++j)
             CHECK(std::abs(T(i, j)) < 10 * eps * scale);
 
     CHECK(orthogonality_residual(U) < 10 * eps * N);
@@ -362,8 +375,7 @@ TEST_CASE("swap rejects when eigenvalues coincide -- ill-conditioned Sylvester")
     // Identical diagonal entries: Sylvester equation has no unique solution
     // beyond the trivial homogeneous kernel when coupling beta != 0.
     const double alpha = 1.5;
-    T << alpha, 0.7,
-         0.0,   alpha;
+    T << alpha, 0.7, 0.0, alpha;
     Mat U = Mat::Identity();
     const double eps = std::numeric_limits<double>::epsilon();
 
@@ -371,8 +383,7 @@ TEST_CASE("swap rejects when eigenvalues coincide -- ill-conditioned Sylvester")
     ctrlpp::detail::pivot_ratio_conditioning tag{};
     // swap_real_schur_blocks for 1x1/1x1 routes to swap_real_schur_1x1,
     // which detects the coinciding-eigenvalue no-op case. Confirm that path.
-    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(
-        T, U, 0, 1, 1, tag, pivot_ratio);
+    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(T, U, 0, 1, 1, tag, pivot_ratio);
 
     // 1x1/1x1 no-op branch returns true but leaves T unchanged.
     REQUIRE(ok);
@@ -387,15 +398,13 @@ TEST_CASE("swap is overflow-safe for ill-scaled 1x1/1x1 inputs")
     constexpr int N = 2;
     using Mat = Eigen::Matrix<double, N, N>;
     Mat T;
-    T << 1.0e-300, 1.0,
-         0.0,      1.0e+300;
+    T << 1.0e-300, 1.0, 0.0, 1.0e+300;
     Mat U = Mat::Identity();
     const double eps = std::numeric_limits<double>::epsilon();
 
     double pivot_ratio = 0.0;
     ctrlpp::detail::pivot_ratio_conditioning tag{};
-    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(
-        T, U, 0, 1, 1, tag, pivot_ratio);
+    const bool ok = ctrlpp::detail::swap_real_schur_blocks<double, N>(T, U, 0, 1, 1, tag, pivot_ratio);
 
     REQUIRE(ok);
     // No NaN or Inf anywhere.
@@ -471,10 +480,7 @@ TEST_CASE("reorder_real_schur handles 2x2 complex-pair block correctly")
     const double c = T(1, 0);
     const double d = T(1, 1);
     const double discr = (a + d) * (a + d) / 4.0 - (a * d - b * c);
-    const double abs_lam = (discr < 0.0)
-        ? std::sqrt(a * d - b * c)
-        : std::max(std::abs((a + d) / 2.0 + std::sqrt(discr)),
-                   std::abs((a + d) / 2.0 - std::sqrt(discr)));
+    const double abs_lam = (discr < 0.0) ? std::sqrt(a * d - b * c) : std::max(std::abs((a + d) / 2.0 + std::sqrt(discr)), std::abs((a + d) / 2.0 - std::sqrt(discr)));
     CHECK(abs_lam < 1.0);
 
     // Trace preserved, U orthogonal, similarity identity.
@@ -498,9 +504,7 @@ TEST_CASE("reorder_real_schur preserves U orthogonality across multiple swaps")
     const double scale = infinity_norm(T);
     const double eps = std::numeric_limits<double>::epsilon();
 
-    auto predicate = [](std::complex<double> lam) {
-        return std::abs(std::real(lam)) < 0.7;
-    };
+    auto predicate = [](std::complex<double> lam) { return std::abs(std::real(lam)) < 0.7; };
     auto r = ctrlpp::detail::reorder_real_schur<double, N>(T, U, predicate);
 
     // Regardless of how many swaps were accepted or rejected, U must remain
@@ -510,7 +514,7 @@ TEST_CASE("reorder_real_schur preserves U orthogonality across multiple swaps")
     // Invariant preserved by reorder_real_schur: if A = U_before T_before U_before^T
     // then A = U_final T_final U_final^T after in-place update.
     Mat A_before = U_before * T_before * U_before.transpose();
-    Mat A_after  = U * T * U.transpose();
+    Mat A_after = U * T * U.transpose();
     CHECK((A_after - A_before).norm() < 10000 * eps * scale);
 
     // The accumulated rotation Q_total = U_before^T * U_final is orthogonal.

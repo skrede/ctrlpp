@@ -16,12 +16,15 @@
 namespace ctrlpp::detail
 {
 
-// DGEBAL's SCLFAC, FACTOR, SFMIN2 and SFMAX2.
+// DGEBAL's SCLFAC, FACTOR, SFMIN1, SFMAX1, SFMIN2 and SFMAX2, with SFMIN1 = SAFMIN / PREC: a precision's worth of
+// headroom above the smallest normal number keeps the scaled sums, and the scale itself, clear of the subnormal range.
 template <typename Scalar>
 struct dgebal_limits
 {
     Scalar sclfac;
     Scalar factor;
+    Scalar sfmin1;
+    Scalar sfmax1;
     Scalar sfmin2;
     Scalar sfmax2;
 };
@@ -30,52 +33,67 @@ template <typename Scalar>
 constexpr dgebal_limits<Scalar> make_dgebal_limits()
 {
     const Scalar sclfac = Scalar{2};
-    const Scalar factor_num = Scalar{19};
-    const Scalar factor_den = Scalar{20};
-    const Scalar factor = factor_num / factor_den;
-    const Scalar sfmin = std::numeric_limits<Scalar>::min();
-    const Scalar sfmax = Scalar{1} / sfmin;
-    const Scalar sfmin2 = sfmin * sclfac;
-    const Scalar sfmax2 = sfmax / sclfac;
-    return {sclfac, factor, sfmin2, sfmax2};
+    const Scalar factor = Scalar{19} / Scalar{20};
+    const Scalar sfmin1 = std::numeric_limits<Scalar>::min() / std::numeric_limits<Scalar>::epsilon();
+    const Scalar sfmin2 = sfmin1 * sclfac;
+    return {sclfac, factor, sfmin1, Scalar{1} / sfmin1, sfmin2, Scalar{1} / sfmin2};
 }
 
-// The power of two that brings the column sum c and the row sum r closest, applied to both.
+// The off-diagonal column and row sums c and r, and the largest magnitudes ca and ra in that column and row.
 template <typename Scalar>
-Scalar dgebal_scale_factor(Scalar& c, Scalar& r)
+struct dgebal_sums
+{
+    Scalar c;
+    Scalar r;
+    Scalar ca;
+    Scalar ra;
+};
+
+// The power of two that brings the column sum and the row sum closest without carrying any of the four magnitudes out
+// of DGEBAL's limits.
+template <typename Scalar>
+Scalar dgebal_scale_factor(dgebal_sums<Scalar>& sums)
 {
     constexpr dgebal_limits<Scalar> limits = make_dgebal_limits<Scalar>();
+    auto& [c, r, ca, ra] = sums;
     Scalar g = r / limits.sclfac;
     Scalar f = Scalar{1};
-    while(c < g && std::max(f, c) < limits.sfmax2 && std::min(r, g) > limits.sfmin2)
+    while(c < g && std::max({f, c, ca}) < limits.sfmax2 && std::min({r, g, ra}) > limits.sfmin2)
     {
         f *= limits.sclfac;
         c *= limits.sclfac;
+        ca *= limits.sclfac;
         r /= limits.sclfac;
         g /= limits.sclfac;
+        ra /= limits.sclfac;
     }
     g = c / limits.sclfac;
-    while(g >= r && std::max(r, g) < limits.sfmax2 && std::min({f, c, g}) > limits.sfmin2)
+    while(g >= r && std::max(r, ra) < limits.sfmax2 && std::min({f, c, g, ca}) > limits.sfmin2)
     {
         f /= limits.sclfac;
         c /= limits.sclfac;
         g /= limits.sclfac;
+        ca /= limits.sclfac;
         r *= limits.sclfac;
+        ra *= limits.sclfac;
     }
     return f;
 }
 
+// DGEBAL declines a factor that would carry the accumulated scale of an index past SFMIN1 or SFMAX1.
 template <typename Scalar>
-struct off_diagonal_sums
+bool dgebal_scale_admissible(Scalar f, Scalar scale)
 {
-    Scalar r;
-    Scalar c;
-};
+    constexpr dgebal_limits<Scalar> limits = make_dgebal_limits<Scalar>();
+    if(f < Scalar{1} && scale < Scalar{1} && f * scale <= limits.sfmin1)
+        return false;
+    return !(f > Scalar{1} && scale > Scalar{1} && scale >= limits.sfmax1 / f);
+}
 
 template <typename Scalar, int N>
-off_diagonal_sums<Scalar> off_diagonal_sums_of(const Eigen::Matrix<Scalar, N, N>& M, Eigen::Index i)
+dgebal_sums<Scalar> dgebal_sums_of(const Eigen::Matrix<Scalar, N, N>& M, Eigen::Index i)
 {
-    off_diagonal_sums<Scalar> sums{Scalar{0}, Scalar{0}};
+    dgebal_sums<Scalar> sums{Scalar{0}, Scalar{0}, M.col(i).cwiseAbs().maxCoeff(), M.row(i).cwiseAbs().maxCoeff()};
     for(Eigen::Index j = 0; j < N; ++j)
     {
         if(j == i)
@@ -102,12 +120,12 @@ void balance_diagonal(Eigen::Matrix<Scalar, N, N>& M, Eigen::Matrix<Scalar, N, 1
         noconv = false;
         for(Eigen::Index i = 0; i < N; ++i)
         {
-            auto [r, c] = off_diagonal_sums_of<Scalar, N>(M, i);
-            if(r == Scalar{0} || c == Scalar{0})
+            dgebal_sums<Scalar> sums = dgebal_sums_of<Scalar, N>(M, i);
+            if(sums.r == Scalar{0} || sums.c == Scalar{0})
                 continue;
-            const Scalar s = c + r;
-            const Scalar f = dgebal_scale_factor(c, r);
-            if((c + r) < limits.factor * s)
+            const Scalar s = sums.c + sums.r;
+            const Scalar f = dgebal_scale_factor(sums);
+            if((sums.c + sums.r) < limits.factor * s && dgebal_scale_admissible(f, D_out(i)))
             {
                 noconv = true;
                 D_out(i) *= f;

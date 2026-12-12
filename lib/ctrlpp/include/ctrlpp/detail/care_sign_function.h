@@ -88,8 +88,8 @@ ctrlpp::expected<care_result<Scalar, NX>, care_error> care_solve_via_sign_functi
 
         // A change that grows means the iteration is not contracting toward a sign matrix, so the solve declines now
         // rather than spending the rest of the budget. The determinantal scaling makes large early corrections, which is
-        // why the guard waits out the warmup window.
-        if(k > warmup_iterations && !magnitude_within(change, last_change))
+        // why the guard waits out the warmup window; the first step has no earlier change to compare with.
+        if(k > 0 && k > warmup_iterations && !magnitude_within(change, last_change))
             return ctrlpp::unexpected(care_error::sign_function_stagnated);
         last_change = change;
 
@@ -124,24 +124,12 @@ ctrlpp::expected<care_result<Scalar, NX>, care_error> care_solve_via_sign_functi
     if(qr.rank() < n)
         return ctrlpp::unexpected(care_error::non_lhp_stabilizable);
 
-    const Mat2N Q_full = qr.householderQ();
-    const Mat2N U = Q_full;
+    const Mat2N U = qr.householderQ();
 
     care_result<Scalar, NX> out;
     auto P_err = extract_riccati_solution_into<Scalar, n2>(out.P, U);
     if(!P_err)
-    {
-        switch(P_err.error())
-        {
-            case riccati_extract_error::singular_u11:
-                return ctrlpp::unexpected(care_error::singular_u11);
-            case riccati_extract_error::non_finite:
-                return ctrlpp::unexpected(care_error::non_finite_input);
-            case riccati_extract_error::non_psd:
-                return ctrlpp::unexpected(care_error::non_psd_solution);
-        }
-        return ctrlpp::unexpected(care_error::non_finite_input);
-    }
+        return ctrlpp::unexpected(care_error_from_extract(P_err.error()));
 
     if(!care_solution_satisfies_postconditions<Scalar, NX>(H_in, out.P))
         return ctrlpp::unexpected(care_error::sign_function_stagnated);

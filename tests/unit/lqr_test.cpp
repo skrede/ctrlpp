@@ -1,7 +1,6 @@
 #include "ctrlpp/control/lqr.h"
 #include "ctrlpp/control/dare.h"
 
-
 #include <Eigen/Dense>
 #include <Eigen/Eigenvalues>
 
@@ -14,22 +13,23 @@
 namespace
 {
 
-// True when the value is one of the eight enumerators the header declares.
+// True when the value is one of the nine enumerators the header declares.
 // Without it, a case that only asserts which enumerators a refusal is NOT
 // would also pass on a value that is none of them.
 auto is_enumerated_dare_error(ctrlpp::dare_error error) -> bool
 {
     switch(error)
     {
-    case ctrlpp::dare_error::non_stabilizable:
-    case ctrlpp::dare_error::non_finite_input:
-    case ctrlpp::dare_error::singular_a:
-    case ctrlpp::dare_error::singular_r:
-    case ctrlpp::dare_error::singular_u11:
-    case ctrlpp::dare_error::non_psd_solution:
-    case ctrlpp::dare_error::schur_failed:
-    case ctrlpp::dare_error::arithmetic_limit:
-        return true;
+        case ctrlpp::dare_error::non_stabilizable:
+        case ctrlpp::dare_error::non_finite_input:
+        case ctrlpp::dare_error::singular_a:
+        case ctrlpp::dare_error::singular_r:
+        case ctrlpp::dare_error::singular_u11:
+        case ctrlpp::dare_error::non_psd_solution:
+        case ctrlpp::dare_error::schur_failed:
+        case ctrlpp::dare_error::arithmetic_limit:
+        case ctrlpp::dare_error::non_positive_definite_r:
+            return true;
     }
     return false;
 }
@@ -314,7 +314,7 @@ TEST_CASE("lqr_gain with a cross weight refuses an unstabilizable pair")
     Eigen::Matrix<double, 1, 1> R;
 
     A << 0x1p+1, 0x0p+0, // diag(2, 1/2)
-        0x0p+0, 0x1p-1;
+            0x0p+0, 0x1p-1;
     B << 0x0p+0, 0x1p+0;
     Q = Eigen::Matrix<double, 2, 2>::Identity();
     R(0, 0) = 0x1p+0;

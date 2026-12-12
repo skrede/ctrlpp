@@ -27,13 +27,9 @@ template <typename Scalar>
 using matrix2 = Eigen::Matrix<Scalar, 2, 2>;
 
 template <typename Scalar>
-auto closed_loop_is_stable(const matrix2<Scalar>& A,
-                           const matrix2<Scalar>& B,
-                           const matrix2<Scalar>& R,
-                           const matrix2<Scalar>& P) -> bool
+auto closed_loop_is_stable(const matrix2<Scalar>& A, const matrix2<Scalar>& B, const matrix2<Scalar>& R, const matrix2<Scalar>& P) -> bool
 {
-    const matrix2<Scalar> closed_loop =
-        (A - B * R.inverse() * B.transpose() * P).eval();
+    const matrix2<Scalar> closed_loop = (A - B * R.inverse() * B.transpose() * P).eval();
     Eigen::EigenSolver<matrix2<Scalar>> eigensystem(closed_loop, false);
     for(int index = 0; index < 2; ++index)
     {
@@ -65,8 +61,7 @@ auto closed_loop_is_stable(const matrix2<Scalar>& A,
 // The two are compared against the same margin deliberately, so a difference
 // between the columns is attributable to the reference rather than to the
 // threshold.
-const double wrong_gain_error =
-    std::sqrt(std::numeric_limits<double>::epsilon());
+const double wrong_gain_error = std::sqrt(std::numeric_limits<double>::epsilon());
 
 // What the solver is REQUIRED to carry, and why it is this half of the sweep.
 //
@@ -105,9 +100,7 @@ const double wrong_gain_error =
 // that band needs the weight equilibration the continuous path does not yet
 // perform; until it does, the honest contract is a decline.
 
-auto feedback_gain(const matrix2<double>& R,
-                   const matrix2<double>& B,
-                   const matrix2<double>& P) -> matrix2<double>
+auto feedback_gain(const matrix2<double>& R, const matrix2<double>& B, const matrix2<double>& P) -> matrix2<double>
 {
     return (R.inverse() * B.transpose() * P).eval();
 }
@@ -126,15 +119,11 @@ auto feedback_gain(const matrix2<double>& R,
 // unresolved state, and `magnitude_within` refuses to read an unresolved
 // operand as evidence of smallness, so the caller counts the pose as
 // uncompared rather than as compared-and-passed.
-auto relative_gain_error(const matrix2<double>& gain,
-                         const matrix2<double>& reference)
-    -> ctrlpp::detail::resolved_magnitude<double>
+auto relative_gain_error(const matrix2<double>& gain, const matrix2<double>& reference) -> ctrlpp::detail::resolved_magnitude<double>
 {
     const auto reference_scale = ctrlpp::detail::resolve_magnitude(reference);
-    const auto difference = ctrlpp::detail::resolve_magnitude(
-        (gain - reference).eval());
-    if(!reference_scale.resolved || !difference.resolved
-       || !(reference_scale.value > 0.0))
+    const auto difference = ctrlpp::detail::resolve_magnitude((gain - reference).eval());
+    if(!reference_scale.resolved || !difference.resolved || !(reference_scale.value > 0.0))
         return {0.0, false};
     return {difference.value / reference_scale.value, true};
 }
@@ -170,15 +159,17 @@ auto is_enumerated_care_error(ctrlpp::care_error error) -> bool
 {
     switch(error)
     {
-    case ctrlpp::care_error::non_lhp_stabilizable:
-    case ctrlpp::care_error::non_finite_input:
-    case ctrlpp::care_error::singular_r:
-    case ctrlpp::care_error::singular_u11:
-    case ctrlpp::care_error::non_psd_solution:
-    case ctrlpp::care_error::schur_failed:
-    case ctrlpp::care_error::sign_function_stagnated:
-    case ctrlpp::care_error::unverified_solution:
-        return true;
+        case ctrlpp::care_error::non_lhp_stabilizable:
+        case ctrlpp::care_error::non_finite_input:
+        case ctrlpp::care_error::singular_r:
+        case ctrlpp::care_error::singular_u11:
+        case ctrlpp::care_error::non_psd_solution:
+        case ctrlpp::care_error::schur_failed:
+        case ctrlpp::care_error::sign_function_stagnated:
+        case ctrlpp::care_error::unverified_solution:
+        case ctrlpp::care_error::arithmetic_limit:
+        case ctrlpp::care_error::non_positive_definite_r:
+            return true;
     }
     return false;
 }
@@ -223,12 +214,12 @@ struct sweep_draw
     // separately below for that reason, rather than merged into this one.
     matrix2<double> unit_Q;
     matrix2<double> unit_R;
-    bool            has_gain_oracle;
-    bool            weights_reduced;
+    bool has_gain_oracle;
+    bool weights_reduced;
     // Whether this draw's gain is known in closed form, independently of the
     // solver. Only the structurally simple family is, and its value is
     // `structurally_simple_exact_gain()` at every weight scale.
-    bool            has_closed_form_gain;
+    bool has_closed_form_gain;
 };
 
 struct sweep_families
@@ -243,8 +234,7 @@ auto build_sweep_families() -> sweep_families
     std::mt19937_64 generator(sweep_seed);
     std::uniform_real_distribution<double> mantissa(1.0, 10.0);
     std::uniform_real_distribution<double> alpha_distribution(0.2, 0.95);
-    std::uniform_real_distribution<double> angle_distribution(
-        -std::numbers::pi, std::numbers::pi);
+    std::uniform_real_distribution<double> angle_distribution(-std::numbers::pi, std::numbers::pi);
 
     sweep_families families;
 
@@ -281,16 +271,11 @@ auto build_sweep_families() -> sweep_families
 
         for(int direction : {-1, 1})
         {
-            for(int index = 0;
-                index < cases_per_scale_direction;
-                ++index)
+            for(int index = 0; index < cases_per_scale_direction; ++index)
             {
-                const double exponent =
-                    static_cast<double>(direction * decade);
-                const double scale =
-                    std::pow(10.0, exponent) * mantissa(generator);
-                const matrix2<double> transform =
-                    rotation(angle_distribution(generator));
+                const double exponent = static_cast<double>(direction * decade);
+                const double scale = std::pow(10.0, exponent) * mantissa(generator);
+                const matrix2<double> transform = rotation(angle_distribution(generator));
 
                 matrix2<double> base_a;
                 base_a << -1.1, 0.3, -0.2, -1.4;
@@ -302,18 +287,12 @@ auto build_sweep_families() -> sweep_families
                 base_r << 1.3, 0.1, 0.1, 0.9;
 
                 sweep_draw comfortable;
-                comfortable.A =
-                    (transform * base_a * transform.transpose()).eval();
-                comfortable.B =
-                    (transform * base_b * transform.transpose()).eval();
-                comfortable.Q =
-                    (scale * transform * base_q * transform.transpose()).eval();
-                comfortable.R =
-                    (scale * transform * base_r * transform.transpose()).eval();
-                comfortable.unit_Q =
-                    (transform * base_q * transform.transpose()).eval();
-                comfortable.unit_R =
-                    (transform * base_r * transform.transpose()).eval();
+                comfortable.A = (transform * base_a * transform.transpose()).eval();
+                comfortable.B = (transform * base_b * transform.transpose()).eval();
+                comfortable.Q = (scale * transform * base_q * transform.transpose()).eval();
+                comfortable.R = (scale * transform * base_r * transform.transpose()).eval();
+                comfortable.unit_Q = (transform * base_q * transform.transpose()).eval();
+                comfortable.unit_R = (transform * base_r * transform.transpose()).eval();
                 comfortable.has_gain_oracle = true;
                 comfortable.weights_reduced = scale < 1.0;
                 comfortable.has_closed_form_gain = false;
@@ -369,8 +348,7 @@ struct population_census
 };
 
 template <typename Method>
-auto solve_population(const std::vector<sweep_draw>& draws, Method method_tag)
-    -> population_census
+auto solve_population(const std::vector<sweep_draw>& draws, Method method_tag) -> population_census
 {
     population_census census;
     for(std::size_t index = 0; index < draws.size(); ++index)
@@ -385,8 +363,7 @@ auto solve_population(const std::vector<sweep_draw>& draws, Method method_tag)
                 ++census.increased_drawn;
         }
 
-        const auto result = ctrlpp::care<double, 2, 2>(
-            draw.A, draw.B, draw.Q, draw.R, method_tag);
+        const auto result = ctrlpp::care<double, 2, 2>(draw.A, draw.B, draw.Q, draw.R, method_tag);
         CAPTURE(index);
         if(!result.has_value())
         {
@@ -410,13 +387,11 @@ auto solve_population(const std::vector<sweep_draw>& draws, Method method_tag)
         if(!result->reorder_complete)
             ++census.accepted_reorder_incomplete;
 
-        const bool stable =
-            closed_loop_is_stable(draw.A, draw.B, draw.R, result->P);
+        const bool stable = closed_loop_is_stable(draw.A, draw.B, draw.R, result->P);
         census.accepted_unstable += !stable;
         CHECK(stable);
 
-        const matrix2<double> solved_gain =
-            feedback_gain(draw.R, draw.B, result->P);
+        const matrix2<double> solved_gain = feedback_gain(draw.R, draw.B, result->P);
 
         // THE INDEPENDENT COLUMN, FIRST, because it is the one that can
         // contradict the solver. It is computed from the closed form derived
@@ -434,9 +409,7 @@ auto solve_population(const std::vector<sweep_draw>& draws, Method method_tag)
         if(draw.has_closed_form_gain)
         {
             ++census.closed_form_accepted;
-            const auto closed_form_error =
-                relative_gain_error(solved_gain,
-                                    structurally_simple_exact_gain());
+            const auto closed_form_error = relative_gain_error(solved_gain, structurally_simple_exact_gain());
             if(!closed_form_error.resolved)
             {
                 ++census.gain_comparison_unresolved;
@@ -447,8 +420,7 @@ auto solve_population(const std::vector<sweep_draw>& draws, Method method_tag)
                 if(closed_form_error.value > census.closed_form_worst_error)
                     census.closed_form_worst_error = closed_form_error.value;
                 CAPTURE(closed_form_error.value);
-                census.closed_form_wrong_gain +=
-                    closed_form_error.value > wrong_gain_error;
+                census.closed_form_wrong_gain += closed_form_error.value > wrong_gain_error;
                 CHECK(closed_form_error.value <= wrong_gain_error);
             }
         }
@@ -456,12 +428,9 @@ auto solve_population(const std::vector<sweep_draw>& draws, Method method_tag)
         if(!draw.has_gain_oracle)
             continue;
 
-        const auto reference = ctrlpp::care<double, 2, 2>(
-            draw.A, draw.B, draw.unit_Q, draw.unit_R, method_tag);
+        const auto reference = ctrlpp::care<double, 2, 2>(draw.A, draw.B, draw.unit_Q, draw.unit_R, method_tag);
         REQUIRE(reference.has_value());
-        const auto gain_error = relative_gain_error(
-            solved_gain,
-            feedback_gain(draw.unit_R, draw.B, reference->P));
+        const auto gain_error = relative_gain_error(solved_gain, feedback_gain(draw.unit_R, draw.B, reference->P));
         if(!gain_error.resolved)
         {
             // No comparison was made. Counted rather than skipped silently,
@@ -502,8 +471,7 @@ auto solve_population(const std::vector<sweep_draw>& draws, Method method_tag)
 template <typename Scalar>
 auto subspace_collapse_magnitude() -> Scalar
 {
-    return Scalar{1}
-           / (Scalar{2} * std::sqrt(std::numeric_limits<Scalar>::min()));
+    return Scalar{1} / (Scalar{2} * std::sqrt(std::numeric_limits<Scalar>::min()));
 }
 
 // The scalar family's Hamiltonian is [[-a, -1], [-1, a]], whose Frobenius sum
@@ -517,8 +485,7 @@ auto hamiltonian_magnitude_ceiling() -> Scalar
 }
 
 template <typename Scalar>
-auto scalar_family_solve(Scalar magnitude)
-    -> ctrlpp::expected<ctrlpp::care_result<Scalar, 1>, ctrlpp::care_error>
+auto scalar_family_solve(Scalar magnitude) -> ctrlpp::expected<ctrlpp::care_result<Scalar, 1>, ctrlpp::care_error>
 {
     Eigen::Matrix<Scalar, 1, 1> A;
     A << -magnitude;
@@ -538,8 +505,7 @@ template <typename Scalar>
 auto scalar_family_exact_solution(Scalar magnitude) -> Scalar
 {
     const Scalar reciprocal = Scalar{1} / magnitude;
-    const Scalar root =
-        magnitude * std::sqrt(Scalar{1} + reciprocal * reciprocal);
+    const Scalar root = magnitude * std::sqrt(Scalar{1} + reciprocal * reciprocal);
     return Scalar{1} / (magnitude + root);
 }
 
@@ -553,11 +519,9 @@ auto scalar_family_exact_solution(Scalar magnitude) -> Scalar
 template <typename Scalar>
 auto scalar_family_accuracy_bound(Scalar exact) -> Scalar
 {
-    constexpr int extraction_rounding_ops =
-        ctrlpp::detail::care_extraction_rounding_ops<1>;
+    constexpr int extraction_rounding_ops = ctrlpp::detail::care_extraction_rounding_ops<1>;
     constexpr int reference_rounding_ops = 3;
-    return Scalar{extraction_rounding_ops + reference_rounding_ops}
-           * std::numeric_limits<Scalar>::epsilon() * exact;
+    return Scalar{extraction_rounding_ops + reference_rounding_ops} * std::numeric_limits<Scalar>::epsilon() * exact;
 }
 
 // Real part of the eigenvalue of `A` nearest the imaginary axis. A continuous
@@ -570,8 +534,7 @@ auto nearest_axis_mode_abscissa(const matrix2<double>& A) -> double
     double nearest = std::numeric_limits<double>::infinity();
     for(int index = 0; index < 2; ++index)
     {
-        const double abscissa =
-            std::abs(eigensystem.eigenvalues()(index).real());
+        const double abscissa = std::abs(eigensystem.eigenvalues()(index).real());
         if(abscissa < nearest)
             nearest = abscissa;
     }
@@ -601,17 +564,14 @@ auto nearest_axis_mode_abscissa(const matrix2<double>& A) -> double
 // distinguish it from zero leaves a solution that EXISTS and is not determined:
 // the solver must decline, and no accepted answer at that visibility could be
 // checked against anything.
-auto nearest_axis_mode_visibility(const matrix2<double>& A,
-                                  const matrix2<double>& weight_factor)
-    -> double
+auto nearest_axis_mode_visibility(const matrix2<double>& A, const matrix2<double>& weight_factor) -> double
 {
     Eigen::EigenSolver<matrix2<double>> eigensystem(A, true);
     double nearest = std::numeric_limits<double>::infinity();
     int nearest_index = 0;
     for(int index = 0; index < 2; ++index)
     {
-        const double abscissa =
-            std::abs(eigensystem.eigenvalues()(index).real());
+        const double abscissa = std::abs(eigensystem.eigenvalues()(index).real());
         if(abscissa < nearest)
         {
             nearest = abscissa;
@@ -626,39 +586,31 @@ auto nearest_axis_mode_visibility(const matrix2<double>& A,
     // that statement: every read below it is then undefined. It does not fail
     // loudly. It produced 4.2e-25 at -O0 and -O2, infinity at -O3 -DNDEBUG on
     // the same compiler, 8.5e-3 under gcc-13 and 0.25 under MSVC.
-    const Eigen::EigenSolver<matrix2<double>>::EigenvectorsType modes =
-        eigensystem.eigenvectors();
+    const Eigen::EigenSolver<matrix2<double>>::EigenvectorsType modes = eigensystem.eigenvectors();
     const auto mode = modes.col(nearest_index);
     const Eigen::Vector2d real_part = mode.real();
     const Eigen::Vector2d imag_part = mode.imag();
-    const double quotient = (weight_factor * real_part).squaredNorm()
-                          + (weight_factor * imag_part).squaredNorm();
+    const double quotient = (weight_factor * real_part).squaredNorm() + (weight_factor * imag_part).squaredNorm();
 
     // The denominator carries no cancellation -- it is a norm of nonnegative
     // contributions -- so it is taken from the assembled weighting directly.
-    const double weight_magnitude =
-        (weight_factor.transpose() * weight_factor).norm();
+    const double weight_magnitude = (weight_factor.transpose() * weight_factor).norm();
     return quotient / weight_magnitude;
 }
 
 }
 
-TEST_CASE("CARE sign iteration declines an unresolved regenerated input",
-          "[care][convergence][error]")
+TEST_CASE("CARE sign iteration declines an unresolved regenerated input", "[care][convergence][error]")
 {
     matrix2<double> A;
-    A << 0x0p+0, 0x0p+0,
-        -0xf.dfdfdfdfdfdf8p-7, -0xf.dfdfdfdfdfdf8p-7;
+    A << 0x0p+0, 0x0p+0, -0xf.dfdfdfdfdfdf8p-7, -0xf.dfdfdfdfdfdf8p-7;
 
     Eigen::Matrix<double, 2, 1> B;
-    B << -0xf.dfdfdfdfdfdf8p-7,
-         -0xf.dfdfdfdfdfdf8p-7;
+    B << -0xf.dfdfdfdfdfdf8p-7, -0xf.dfdfdfdfdfdf8p-7;
 
     matrix2<double> raw_weight;
-    raw_weight << -0xf.dfdfdfdfffdf8p-7, -0xf.dfdfdfdfdfdf8p-7,
-                  -0xf.dfdfdfdfdf98p-7,  -0xf.dfdfdfdfdfdf8p-7;
-    const matrix2<double> Q =
-        (raw_weight.transpose() * raw_weight).eval();
+    raw_weight << -0xf.dfdfdfdfffdf8p-7, -0xf.dfdfdfdfdfdf8p-7, -0xf.dfdfdfdfdf98p-7, -0xf.dfdfdfdfdfdf8p-7;
+    const matrix2<double> Q = (raw_weight.transpose() * raw_weight).eval();
 
     Eigen::Matrix<double, 1, 1> R;
     R << 0x8.3126e978d4fep-11;
@@ -688,8 +640,7 @@ TEST_CASE("CARE sign iteration declines an unresolved regenerated input",
     // which renders every quantity in this test as "0.0" and would tell a reader
     // diagnosing a future failure the one thing that is not true of it.
     const double visibility_decades = std::log10(visibility);
-    const double boundary_decades =
-        std::log10(std::sqrt(std::numeric_limits<double>::epsilon()));
+    const double boundary_decades = std::log10(std::sqrt(std::numeric_limits<double>::epsilon()));
     CAPTURE(axis_abscissa, visibility_decades, boundary_decades);
 
     // That a mode sits exactly on the axis is a property of the literals, and it
@@ -707,13 +658,10 @@ TEST_CASE("CARE sign iteration declines an unresolved regenerated input",
     // the solver counts its own operations. Observed worst case is 28x inside
     // the bound; asserting equality with zero here asserted a toolchain.
     constexpr int spectral_rounding_ops = 2;
-    CHECK(axis_abscissa <= double{spectral_rounding_ops}
-                               * std::numeric_limits<double>::epsilon()
-                               * A.norm());
+    CHECK(axis_abscissa <= double{spectral_rounding_ops} * std::numeric_limits<double>::epsilon() * A.norm());
 
     CHECK(visibility > 0.0);
-    CHECK(visibility
-          < std::sqrt(std::numeric_limits<double>::epsilon()));
+    CHECK(visibility < std::sqrt(std::numeric_limits<double>::epsilon()));
 
     REQUIRE_FALSE(result.has_value());
 
@@ -731,16 +679,11 @@ TEST_CASE("CARE sign iteration declines an unresolved regenerated input",
     CHECK(result.error() != ctrlpp::care_error::non_finite_input);
     CHECK(is_enumerated_care_error(result.error()));
 
-    const auto reference = ctrlpp::care<long double, 2, 1>(
-        A.cast<long double>(),
-        B.cast<long double>(),
-        Q.cast<long double>(),
-        R.cast<long double>());
+    const auto reference = ctrlpp::care<long double, 2, 1>(A.cast<long double>(), B.cast<long double>(), Q.cast<long double>(), R.cast<long double>());
     CHECK_FALSE(reference.has_value());
 }
 
-TEST_CASE("CARE sign iteration accepts only stable near-axis solutions",
-          "[care][convergence][sweep]")
+TEST_CASE("CARE sign iteration accepts only stable near-axis solutions", "[care][convergence][sweep]")
 {
     const sweep_families families = build_sweep_families();
 
@@ -751,19 +694,12 @@ TEST_CASE("CARE sign iteration accepts only stable near-axis solutions",
     // the same seed, so an equality on the count fails on two of the three
     // while the solver behaves identically.
     const ctrlpp::detail::sign_function_care_method sign_tag;
-    const population_census near_axis =
-        solve_population(families.near_axis, sign_tag);
-    const population_census comfortable =
-        solve_population(families.comfortable, sign_tag);
-    const population_census simple =
-        solve_population(families.structurally_simple, sign_tag);
+    const population_census near_axis = solve_population(families.near_axis, sign_tag);
+    const population_census comfortable = solve_population(families.comfortable, sign_tag);
+    const population_census simple = solve_population(families.structurally_simple, sign_tag);
 
-    CAPTURE(sweep_seed,
-            near_axis.drawn,
-            near_axis.accepted,
-            near_axis.accepted_unstable);
-    CHECK(near_axis.drawn
-          == static_cast<std::size_t>(decade_count * cases_per_decade));
+    CAPTURE(sweep_seed, near_axis.drawn, near_axis.accepted, near_axis.accepted_unstable);
+    CHECK(near_axis.drawn == static_cast<std::size_t>(decade_count * cases_per_decade));
     CHECK(near_axis.accepted > 0);
     CHECK(near_axis.accepted_unstable == 0);
 
@@ -785,24 +721,13 @@ TEST_CASE("CARE sign iteration accepts only stable near-axis solutions",
     // solver owes a caller: nothing it accepts is wrong. That check runs per
     // draw in both directions, against the draw's own unit-scale pose, and the
     // count below is its aggregate.
-    const std::size_t reduced_drawn =
-        comfortable.reduced_drawn + simple.reduced_drawn;
-    const std::size_t reduced_accepted =
-        comfortable.reduced_accepted + simple.reduced_accepted;
-    const std::size_t increased_drawn =
-        comfortable.increased_drawn + simple.increased_drawn;
-    const std::size_t increased_accepted =
-        comfortable.increased_accepted + simple.increased_accepted;
-    const std::size_t accepted_with_wrong_gain =
-        comfortable.accepted_with_wrong_gain + simple.accepted_with_wrong_gain;
+    const std::size_t reduced_drawn = comfortable.reduced_drawn + simple.reduced_drawn;
+    const std::size_t reduced_accepted = comfortable.reduced_accepted + simple.reduced_accepted;
+    const std::size_t increased_drawn = comfortable.increased_drawn + simple.increased_drawn;
+    const std::size_t increased_accepted = comfortable.increased_accepted + simple.increased_accepted;
+    const std::size_t accepted_with_wrong_gain = comfortable.accepted_with_wrong_gain + simple.accepted_with_wrong_gain;
 
-    CAPTURE(sweep_seed,
-            wrong_gain_error,
-            reduced_drawn,
-            reduced_accepted,
-            increased_drawn,
-            increased_accepted,
-            accepted_with_wrong_gain);
+    CAPTURE(sweep_seed, wrong_gain_error, reduced_drawn, reduced_accepted, increased_drawn, increased_accepted, accepted_with_wrong_gain);
     CHECK(reduced_drawn > 0);
     CHECK(increased_drawn > 0);
     CHECK(increased_accepted > 0);
@@ -827,46 +752,24 @@ TEST_CASE("CARE sign iteration accepts only stable near-axis solutions",
 // revision before this one, they returned 150 and 156 accepted-unstable answers
 // on the near-axis family, out of 814 and 839 accepted, while every member of
 // that family is controllable and detectable.
-TEMPLATE_TEST_CASE("CARE keeps the same promise under every method tag",
-                   "[care][convergence][method]",
-                   ctrlpp::detail::sign_function_care_method,
-                   ctrlpp::detail::schur_care_method,
-                   ctrlpp::detail::balanced_schur_care_method)
+TEMPLATE_TEST_CASE("CARE keeps the same promise under every method tag", "[care][convergence][method]", ctrlpp::detail::sign_function_care_method, ctrlpp::detail::schur_care_method,
+        ctrlpp::detail::balanced_schur_care_method)
 {
     const sweep_families families = build_sweep_families();
     const TestType method_tag;
 
-    const population_census near_axis =
-        solve_population(families.near_axis, method_tag);
-    const population_census comfortable =
-        solve_population(families.comfortable, method_tag);
-    const population_census simple =
-        solve_population(families.structurally_simple, method_tag);
+    const population_census near_axis = solve_population(families.near_axis, method_tag);
+    const population_census comfortable = solve_population(families.comfortable, method_tag);
+    const population_census simple = solve_population(families.structurally_simple, method_tag);
 
     // The censuses are asserted nonempty first, so a tag whose loop never ran
     // cannot report zero wrong answers.
-    CAPTURE(sweep_seed,
-            near_axis.drawn,
-            near_axis.accepted,
-            near_axis.accepted_unstable,
-            comfortable.drawn,
-            comfortable.accepted,
-            comfortable.accepted_unstable,
-            comfortable.accepted_with_wrong_gain,
-            simple.drawn,
-            simple.accepted,
-            simple.accepted_unstable,
-            simple.accepted_with_wrong_gain,
-            simple.closed_form_accepted,
-            simple.closed_form_compared,
-            simple.closed_form_wrong_gain,
-            simple.closed_form_worst_error,
-            near_axis.gain_comparison_unresolved,
-            comfortable.gain_comparison_unresolved,
+    CAPTURE(sweep_seed, near_axis.drawn, near_axis.accepted, near_axis.accepted_unstable, comfortable.drawn, comfortable.accepted, comfortable.accepted_unstable,
+            comfortable.accepted_with_wrong_gain, simple.drawn, simple.accepted, simple.accepted_unstable, simple.accepted_with_wrong_gain, simple.closed_form_accepted,
+            simple.closed_form_compared, simple.closed_form_wrong_gain, simple.closed_form_worst_error, near_axis.gain_comparison_unresolved, comfortable.gain_comparison_unresolved,
             simple.gain_comparison_unresolved);
 
-    const std::size_t population_size =
-        static_cast<std::size_t>(decade_count * cases_per_decade);
+    const std::size_t population_size = static_cast<std::size_t>(decade_count * cases_per_decade);
     CHECK(near_axis.drawn == population_size);
     CHECK(comfortable.drawn == population_size);
     CHECK(simple.drawn == population_size);
@@ -929,8 +832,7 @@ TEMPLATE_TEST_CASE("CARE keeps the same promise under every method tag",
     CHECK(simple.accepted == simple.drawn);
 }
 
-TEST_CASE("CARE carries the scalar family below the subspace-collapse edge",
-          "[care][convergence][magnitude]")
+TEST_CASE("CARE carries the scalar family below the subspace-collapse edge", "[care][convergence][magnitude]")
 {
     // One binary octave below the edge: every Householder tail the basis forms
     // is still normal, and this point is correct today. It is anchored so the
@@ -942,14 +844,13 @@ TEST_CASE("CARE carries the scalar family below the subspace-collapse edge",
     CAPTURE(std::log10(magnitude), std::log10(exact));
     REQUIRE(result.has_value());
     CHECK(result->P(0, 0) != 0.0);
-    CHECK(std::abs(result->P(0, 0) - exact)
-          <= scalar_family_accuracy_bound(exact));
+    CHECK(std::abs(result->P(0, 0) - exact) <= scalar_family_accuracy_bound(exact));
     CHECK(magnitude < hamiltonian_magnitude_ceiling<double>());
 }
 
 TEST_CASE("CARE never returns a zero solution inside the finite-magnitude "
           "subspace-collapse band",
-          "[care][convergence][magnitude]")
+        "[care][convergence][magnitude]")
 {
     // One binary octave above the edge. Every magnitude on the acceptance path
     // is still finite here -- the Hamiltonian's own Frobenius sum of squares
@@ -977,13 +878,12 @@ TEST_CASE("CARE never returns a zero solution inside the finite-magnitude "
     // genuinely admissible and the branch there is therefore kept.
     REQUIRE(result.has_value());
     CHECK(result->P(0, 0) != 0.0);
-    CHECK(std::abs(result->P(0, 0) - exact)
-          <= scalar_family_accuracy_bound(exact));
+    CHECK(std::abs(result->P(0, 0) - exact) <= scalar_family_accuracy_bound(exact));
 }
 
 TEST_CASE("CARE never returns a zero solution where the Hamiltonian's own "
           "magnitude has left the range",
-          "[care][convergence][magnitude]")
+        "[care][convergence][magnitude]")
 {
     // Five binary octaves above the edge, which places the Hamiltonian's
     // Frobenius sum of squares past the top of the range. This is the regime
@@ -997,8 +897,7 @@ TEST_CASE("CARE never returns a zero solution where the Hamiltonian's own "
     if(result.has_value())
     {
         CHECK(result->P(0, 0) != 0.0);
-        CHECK(std::abs(result->P(0, 0) - exact)
-              <= scalar_family_accuracy_bound(exact));
+        CHECK(std::abs(result->P(0, 0) - exact) <= scalar_family_accuracy_bound(exact));
     }
     else
     {
@@ -1012,21 +911,17 @@ TEST_CASE("CARE never returns a zero solution where the Hamiltonian's own "
     // true coupling and no rescale of the projector can restore it. The
     // solution is not recovered there and must therefore be refused, not
     // returned.
-    const double halving_magnitude =
-        1.0 / std::sqrt(std::numeric_limits<double>::denorm_min());
+    const double halving_magnitude = 1.0 / std::sqrt(std::numeric_limits<double>::denorm_min());
     const double far_magnitude = halving_magnitude * 2.0;
     const double far_exact = scalar_family_exact_solution(far_magnitude);
     const auto far_result = scalar_family_solve(far_magnitude);
 
-    CAPTURE(std::log10(halving_magnitude),
-            std::log10(far_magnitude),
-            std::log10(far_exact));
+    CAPTURE(std::log10(halving_magnitude), std::log10(far_magnitude), std::log10(far_exact));
     REQUIRE_FALSE(far_result.has_value());
     CHECK(is_enumerated_care_error(far_result.error()));
 }
 
-TEST_CASE("CARE sign iteration preserves its diagnostic contract",
-          "[care][convergence][diagnostic]")
+TEST_CASE("CARE sign iteration preserves its diagnostic contract", "[care][convergence][diagnostic]")
 {
     const matrix2<float> A = -matrix2<float>::Identity();
     const matrix2<float> B = matrix2<float>::Identity();

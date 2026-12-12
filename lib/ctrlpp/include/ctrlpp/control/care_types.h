@@ -11,7 +11,8 @@ namespace ctrlpp
 {
 
 // Below the precision's resolution boundary which refusal an input carries is decided by rounding, so branch on
-// has_value(); only non_finite_input and singular_r report a property of the operands at any distance from it.
+// has_value(); only non_finite_input, singular_r and non_positive_definite_r report a property of the operands at any
+// distance from it.
 enum class care_error
 {
     // An uncontrollable mode at Re > 0 brings its reflection into the left half-plane, so that pair reaches
@@ -27,6 +28,10 @@ enum class care_error
     schur_failed,            // Eigen::RealSchur did not converge (Schur methods only)
     sign_function_stagnated, // the sign-function Newton iteration produced nothing it could verify
     unverified_solution,     // a Schur method's extracted P failed the residual or closed-loop postconditions
+    arithmetic_limit,        // finite operands whose equilibration, reduction or rescaling left the normal range
+    // lqr_gain_continuous only: an R whose symmetric part is not positive definite leaves the cost unbounded below.
+    // care itself solves the equation for an indefinite R, as an H-infinity design needs.
+    non_positive_definite_r,
 };
 
 template <ctrlpp_floating_scalar Scalar, std::size_t NX>

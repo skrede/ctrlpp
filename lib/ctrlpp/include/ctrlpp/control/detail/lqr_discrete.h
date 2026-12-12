@@ -2,6 +2,10 @@
 #define HPP_GUARD_CTRLPP_CONTROL_DETAIL_LQR_DISCRETE_H
 
 #include "ctrlpp/control/lqr_types.h"
+#include "ctrlpp/control/dare_types.h"
+
+#include "ctrlpp/detail/psd_acceptance.h"
+#include "ctrlpp/detail/power_of_two_scale.h"
 
 #include "ctrlpp/expected.h"
 
@@ -15,6 +19,22 @@
 
 namespace ctrlpp::detail
 {
+
+// In discrete time the cost is bounded below exactly where R + B'PB, its Hessian in the first input, is positive
+// definite, which an indefinite R can still satisfy. The test runs on the sum divided by a power of two near its
+// operands' size; a sum that leaves the range even so cannot be judged, and the solver's verified gain stands.
+template <typename Scalar, std::size_t NX, std::size_t NU>
+ctrlpp::expected<Eigen::Matrix<Scalar, int(NU), int(NX)>, dare_error> regulator_gain(
+        const ctrlpp::expected<dare_result<Scalar, NX, NU>, dare_error>& solved, const Eigen::Matrix<Scalar, int(NX), int(NU)>& B, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R)
+{
+    if(!solved)
+        return ctrlpp::unexpected(solved.error());
+    const Scalar scale = power_of_two_ceiling(std::max(R.cwiseAbs().maxCoeff(), solved->P.cwiseAbs().maxCoeff()));
+    const Eigen::Matrix<Scalar, int(NU), int(NU)> hessian = (R / scale + B.transpose() * (solved->P / scale) * B).eval();
+    if(hessian.allFinite() && !symmetric_part_positive_definite<Scalar, int(NU)>(hessian))
+        return ctrlpp::unexpected(dare_error::non_positive_definite_r);
+    return solved->K;
+}
 
 // One step of the backward Riccati recursion: returns K and replaces P with its predecessor.
 template <typename Scalar, std::size_t NX, std::size_t NU>

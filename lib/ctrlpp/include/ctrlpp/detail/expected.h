@@ -3,6 +3,7 @@
 
 #include "ctrlpp/detail/expected_void.h"
 #include "ctrlpp/detail/expected_access.h"
+#include "ctrlpp/detail/expected_traits.h"
 #include "ctrlpp/detail/expected_storage.h"
 
 #include <memory>
@@ -13,14 +14,6 @@
 #if defined(__cpp_lib_expected)
     #include <expected>
 #endif
-
-namespace ctrlpp
-{
-
-template <typename E>
-class unexpected;
-
-}
 
 namespace ctrlpp::detail
 {
@@ -41,9 +34,10 @@ public:
     {
     }
 
-    template <typename U, std::enable_if_t<std::is_constructible_v<T, U> && !std::is_same_v<std::remove_cvref_t<U>, expected>, int> = 0>
+    template <typename U>
+        requires expected_value_convertible<T, E, U>
     // NOLINTNEXTLINE(google-explicit-constructor)
-    constexpr expected(U&& val)
+    constexpr explicit(!std::is_convertible_v<U, T>) expected(U&& val)
         : storage(std::in_place, T(std::forward<U>(val)))
     {
     }

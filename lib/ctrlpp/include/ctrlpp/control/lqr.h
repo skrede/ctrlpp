@@ -32,26 +32,22 @@ template <typename Scalar, std::size_t NX, std::size_t NU>
 ctrlpp::expected<Eigen::Matrix<Scalar, int(NU), int(NX)>, dare_error> lqr_gain(const Eigen::Matrix<Scalar, int(NX), int(NX)>& A, const Eigen::Matrix<Scalar, int(NX), int(NU)>& B,
         const Eigen::Matrix<Scalar, int(NX), int(NX)>& Q, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R)
 {
-    auto P_result = dare<Scalar, NX, NU>(A, B, Q, R);
-    if(!P_result)
-        return ctrlpp::unexpected(P_result.error());
-    return P_result->K;
+    return detail::regulator_gain<Scalar, NX, NU>(dare<Scalar, NX, NU>(A, B, Q, R), B, R);
 }
 
 template <typename Scalar, std::size_t NX, std::size_t NU>
 ctrlpp::expected<Eigen::Matrix<Scalar, int(NU), int(NX)>, dare_error> lqr_gain(const Eigen::Matrix<Scalar, int(NX), int(NX)>& A, const Eigen::Matrix<Scalar, int(NX), int(NU)>& B,
         const Eigen::Matrix<Scalar, int(NX), int(NX)>& Q, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R, const Eigen::Matrix<Scalar, int(NX), int(NU)>& N)
 {
-    auto P_result = dare<Scalar, NX, NU>(A, B, Q, R, N);
-    if(!P_result)
-        return ctrlpp::unexpected(P_result.error());
-    return P_result->K;
+    return detail::regulator_gain<Scalar, NX, NU>(dare<Scalar, NX, NU>(A, B, Q, R, N), B, R);
 }
 
 // Forms R^{-1} once and builds the Hamiltonian itself, so the one factorization of R serves both the solve and the gain.
-template <ctrlpp_floating_scalar Scalar, std::size_t NX, std::size_t NU, detail::care_solve_method Method = detail::sign_function_care_method>
+template <ctrlpp_floating_scalar Scalar, std::size_t NX, std::size_t NU, detail::care_solve_method Method = detail::sign_function_care_method,
+        detail::conditioning_policy Cond = detail::pivot_ratio_conditioning>
 ctrlpp::expected<Eigen::Matrix<Scalar, int(NU), int(NX)>, care_error> lqr_gain_continuous(const Eigen::Matrix<Scalar, int(NX), int(NX)>& A,
-        const Eigen::Matrix<Scalar, int(NX), int(NU)>& B, const Eigen::Matrix<Scalar, int(NX), int(NX)>& Q, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R, Method /*method_tag*/ = {})
+        const Eigen::Matrix<Scalar, int(NX), int(NU)>& B, const Eigen::Matrix<Scalar, int(NX), int(NX)>& Q, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R, Method method_tag = {},
+        Cond cond_tag = {})
 {
     static_assert(NX > 0, "State dimension NX must be positive");
     static_assert(NU > 0, "Input dimension NU must be positive");
@@ -64,13 +60,13 @@ ctrlpp::expected<Eigen::Matrix<Scalar, int(NU), int(NX)>, care_error> lqr_gain_c
     auto Q_scaled = Q;
     auto R_scaled = R;
     if(!detail::equilibrate_care_weights<Scalar, NX, NU>(detail::care_weight_scale<Scalar, NX, NU>(Q, R), Q_scaled, R_scaled))
-        return ctrlpp::unexpected(care_error::non_finite_input);
+        return ctrlpp::unexpected(care_error::arithmetic_limit);
 
     Eigen::Matrix<Scalar, int(NU), int(NU)> R_inv;
     const auto H = detail::lqr_continuous_hamiltonian<Scalar, NX, NU>(A, B, Q_scaled, R_scaled, R_inv);
     if(!H)
         return ctrlpp::unexpected(H.error());
-    auto result = detail::care_solve_from_hamiltonian<Scalar, NX, Method>(*H);
+    auto result = detail::care_solve_from_hamiltonian<Scalar, NX, Method, Cond>(*H, method_tag, cond_tag);
     if(!result)
         return ctrlpp::unexpected(result.error());
 

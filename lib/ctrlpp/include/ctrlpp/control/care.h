@@ -18,7 +18,6 @@
 
 #include <Eigen/Dense>
 
-#include <limits>
 #include <cstddef>
 
 namespace ctrlpp
@@ -29,12 +28,12 @@ namespace detail
 
 template <typename Scalar, std::size_t NX, std::size_t NU, care_solve_method Method, conditioning_policy Cond>
 ctrlpp::expected<care_result<Scalar, NX>, care_error> solve_equilibrated_care(const Eigen::Matrix<Scalar, int(NX), int(NX)>& A, const Eigen::Matrix<Scalar, int(NX), int(NU)>& B,
-        const Eigen::Matrix<Scalar, int(NX), int(NX)>& Q_scaled, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R_scaled)
+        const Eigen::Matrix<Scalar, int(NX), int(NX)>& Q_scaled, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R_scaled, Method method_tag, Cond cond_tag)
 {
     auto H_result = build_care_hamiltonian<Scalar, NX, NU>(A, B, Q_scaled, R_scaled);
     if(!H_result)
         return ctrlpp::unexpected(H_result.error());
-    return care_solve_from_hamiltonian<Scalar, NX, Method, Cond>(*H_result);
+    return care_solve_from_hamiltonian<Scalar, NX, Method, Cond>(*H_result, method_tag, cond_tag);
 }
 
 }
@@ -44,7 +43,7 @@ ctrlpp::expected<care_result<Scalar, NX>, care_error> solve_equilibrated_care(co
 template <ctrlpp_floating_scalar Scalar, std::size_t NX, std::size_t NU, detail::care_solve_method Method = detail::sign_function_care_method,
         detail::conditioning_policy Cond = detail::pivot_ratio_conditioning>
 ctrlpp::expected<care_result<Scalar, NX>, care_error> care(const Eigen::Matrix<Scalar, int(NX), int(NX)>& A, const Eigen::Matrix<Scalar, int(NX), int(NU)>& B,
-        const Eigen::Matrix<Scalar, int(NX), int(NX)>& Q, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R, Method /*method_tag*/ = {}, Cond /*cond_tag*/ = {})
+        const Eigen::Matrix<Scalar, int(NX), int(NX)>& Q, const Eigen::Matrix<Scalar, int(NU), int(NU)>& R, Method method_tag = {}, Cond cond_tag = {})
 {
     static_assert(NX > 0, "State dimension NX must be positive");
     static_assert(NU > 0, "Input dimension NU must be positive");
@@ -56,9 +55,9 @@ ctrlpp::expected<care_result<Scalar, NX>, care_error> care(const Eigen::Matrix<S
     auto Q_scaled = Q;
     auto R_scaled = R;
     if(!detail::equilibrate_care_weights<Scalar, NX, NU>(weight_scale, Q_scaled, R_scaled))
-        return ctrlpp::unexpected(care_error::non_finite_input);
+        return ctrlpp::unexpected(care_error::arithmetic_limit);
 
-    auto result = detail::solve_equilibrated_care<Scalar, NX, NU, Method, Cond>(A, B, Q_scaled, R_scaled);
+    auto result = detail::solve_equilibrated_care<Scalar, NX, NU, Method, Cond>(A, B, Q_scaled, R_scaled, method_tag, cond_tag);
     if(!result || weight_scale == Scalar{1})
         return result;
 
@@ -66,7 +65,7 @@ ctrlpp::expected<care_result<Scalar, NX>, care_error> care(const Eigen::Matrix<S
     // multiplication back comes after it, so the product is checked.
     result->P *= weight_scale;
     if(!result->P.allFinite())
-        return ctrlpp::unexpected(care_error::non_finite_input);
+        return ctrlpp::unexpected(care_error::arithmetic_limit);
     return result;
 }
 
@@ -81,15 +80,16 @@ ctrlpp::expected<care_result<Scalar, NX>, care_error> care(const Eigen::Matrix<S
         return ctrlpp::unexpected(care_error::non_finite_input);
 
     // The reduction inverts R before the Hamiltonian build sees it, so the build's test is applied here.
-    auto qr_R = R.colPivHouseholderQr();
-    qr_R.setThreshold(Scalar{static_cast<int>(NU)} * std::numeric_limits<Scalar>::epsilon());
-    if(!qr_R.isInvertible())
-        return ctrlpp::unexpected(care_error::singular_r);
+    const auto qr_R = detail::factor_care_r<Scalar, NU>(R);
+    if(!qr_R)
+        return ctrlpp::unexpected(qr_R.error());
 
-    auto Rinv_Nt = qr_R.solve(Eigen::Matrix<Scalar, int(NU), int(NX)>(N.transpose())).eval();
+    auto Rinv_Nt = qr_R->solve(Eigen::Matrix<Scalar, int(NU), int(NX)>(N.transpose())).eval();
 
     Eigen::Matrix<Scalar, int(NX), int(NX)> Qp = (Q - N * Rinv_Nt).eval();
     Eigen::Matrix<Scalar, int(NX), int(NX)> Ap = (A - B * Rinv_Nt).eval();
+    if(!Qp.allFinite() || !Ap.allFinite())
+        return ctrlpp::unexpected(care_error::arithmetic_limit);
 
     return care<Scalar, NX, NU, Method, Cond>(Ap, B, Qp, R, method_tag, cond_tag);
 }

@@ -140,6 +140,7 @@ auto enumerator_name(ctrlpp::dare_error error) -> const char *
         case ctrlpp::dare_error::non_psd_solution: return "non_psd_solution";
         case ctrlpp::dare_error::schur_failed:     return "schur_failed";
         case ctrlpp::dare_error::arithmetic_limit: return "arithmetic_limit";
+        case ctrlpp::dare_error::non_positive_definite_r: return "non_positive_definite_r";
     }
     return "unnamed";
 }

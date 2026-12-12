@@ -33,6 +33,8 @@ inline const char* describe(dare_error e)
             return "Schur factorization did not converge";
         case dare_error::arithmetic_limit:
             return "solution is not reliable at this precision";
+        case dare_error::non_positive_definite_r:
+            return "cost is unbounded below in the input";
     }
     return "unknown";
 }

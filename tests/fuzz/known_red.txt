@@ -16,3 +16,6 @@
 # A reason is corrected in place when the defect it names is repaired and the
 # target still aborts. A stale reason invites the next reader to delete a line
 # the evidence still supports.
+
+fuzz_care_wide schur_care_method accepts answers short of half a significand on poses the SB02QD condition number entitles to it (5.4e-4 against sqrt(eps) in float, 7.4e-8 on a 2^-20-graded plant in double, where the other methods give 1e-7 and 3e-16), because care's acceptance is a residual test, and float poses under the default method abort as well, cause not traced; owed: a forward-error acceptance test in care, an accuracy repair of the unbalanced Schur path, and a triage of the float aborts
+fuzz_dare_wide float dare returns answers 3.5e-4 to 3.9e-4 from the binary128 reference against sqrt(eps) = 3.45e-4, the documented first-order under-prediction of its forward-error estimate, which reaches double too on a weight disparity (A = [2 1; 0 -1], B = [0; 2], Q = [8 4; 4 4], R = 4.004 * 2^80 is 1.58e-8 from the reference against sqrt(eps) = 1.49e-8); owed: an estimate that bounds rather than approximates, or a second-order correction

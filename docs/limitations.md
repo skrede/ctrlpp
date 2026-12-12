@@ -17,7 +17,6 @@ heading or beside the claim it qualifies, and this page links every one of them,
 - [place: the gain is not checked against the requested poles](api/control/place.md#the-gain-is-not-checked-against-the-requested-poles) -- an ill-conditioned controllability matrix passes the rank test, and the returned gain can miss the poles.
 - [dare: a singular state matrix is refused](api/control/dare.md#a-singular-state-matrix-is-refused) -- a plant with an eigenvalue at zero is refused, and so are the LQR, LQI and MPC terminal-cost designs on it.
 - [lqr: the finite-horizon recursions do not test their factorization](api/control/lqr.md#the-finite-horizon-recursions-do-not-test-their-factorization) -- `lqr_finite` and `lqr_tv_gains` solve a possibly singular `R + B'PB` without a rank test.
-- [lqr: the sign-function tag's `warmup_iterations` is not forwarded](api/control/lqr.md#the-sign-function-tags-warmup_iterations-is-not-forwarded) -- `care` and `lqr_gain_continuous` run the sign-function solve with `warmup_iterations = 3` whatever the tag says.
 
 ## Estimation
 

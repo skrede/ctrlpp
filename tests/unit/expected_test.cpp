@@ -3,6 +3,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <string>
+#include <vector>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <version>
@@ -52,10 +54,7 @@ struct tallied
     tallied(const tallied&) = delete;
     tallied(tallied&&) = delete;
 
-    ~tallied()
-    {
-        ++destroyed;
-    }
+    ~tallied() { ++destroyed; }
 
     std::int32_t& destroyed;
 };
@@ -117,6 +116,28 @@ TEST_CASE("expected constructs from a convertible value", "[expected]")
 
     REQUIRE(e.has_value());
     CHECK(*e == "riccati");
+}
+
+TEST_CASE("expected converts implicitly only where the value type does", "[expected]")
+{
+    static_assert(std::is_convertible_v<const char*, ctrlpp::expected<std::string, fetch_error>>);
+    static_assert(!std::is_convertible_v<std::size_t, ctrlpp::expected<std::vector<int>, fetch_error>>);
+    static_assert(std::is_constructible_v<ctrlpp::expected<std::vector<int>, fetch_error>, std::size_t>);
+
+    const ctrlpp::expected<std::vector<int>, fetch_error> sized{std::size_t{3}};
+    REQUIRE(sized.has_value());
+    CHECK(sized->size() == 3);
+}
+
+TEST_CASE("expected of bool does not convert another expected through its operator bool", "[expected]")
+{
+    // The conversion would read a failed expected<int> as a successful false and discard its error.
+    static_assert(!std::is_constructible_v<ctrlpp::expected<bool, fetch_error>, ctrlpp::expected<int, fetch_error>>);
+    static_assert(!std::is_convertible_v<ctrlpp::expected<int, fetch_error>, ctrlpp::expected<bool, fetch_error>>);
+
+    const ctrlpp::expected<bool, fetch_error> flag{true};
+    REQUIRE(flag.has_value());
+    CHECK(*flag);
 }
 
 TEST_CASE("expected constructs from unexpected", "[expected]")

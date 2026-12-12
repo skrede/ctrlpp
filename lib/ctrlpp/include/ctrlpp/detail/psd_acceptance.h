@@ -57,6 +57,14 @@ bool psd_within_rounding(const Eigen::Matrix<Scalar, N, N>& P)
     return Eigen::LLT<Eigen::Matrix<Scalar, N, N>>(shifted).info() == Eigen::Success;
 }
 
+// The quadratic form u'Ru reads only the symmetric part of R, so that is the matrix tested.
+template <typename Scalar, int N>
+bool symmetric_part_positive_definite(const Eigen::Matrix<Scalar, N, N>& R)
+{
+    const Eigen::Matrix<Scalar, N, N> symmetric_part = ((R + R.transpose()) / Scalar{2}).eval();
+    return Eigen::LLT<Eigen::Matrix<Scalar, N, N>>(symmetric_part).info() == Eigen::Success;
+}
+
 }
 
 #endif

@@ -42,7 +42,7 @@ Computes the infinite-horizon LQR gain K = (R + B'PB)^{-1} B'PA where P is the s
 
 **The gain returned is the solver's own -- `dare_result::K` -- not a recomputation from P.** The Riccati solve forms this gain inside the verification that accepts P: it applies the same dimension-times-unit-roundoff rank test to `R + B'PB` that the symplectic-matrix build applies to `R`, checks the result is finite, and forms it at the equilibrated scale. Re-forming it here would have neither guarantee. Without a rank threshold a rank-deficient `R + B'PB` yields a least-squares solution over the leading rank columns, returned as if it were the gain; and at the top of the range the caller-scale sum overflows on poses whose equilibrated answer is an ordinary normal number, where the rank-revealing solve returns a **zero** gain -- no feedback at all -- rather than refusing. Neither failure is visible to a caller who receives it. See [dare](dare.md) for the measured comparison.
 
-**Rejections carry the Riccati solver's own `dare_error` verbatim.** The gain is a function of that solve and has no failure mode of its own, so it forwards the enumerator rather than restating the cause under a second name -- an unstabilizable pair, a singular state matrix and a non-converged factorization send the caller to fix three different things, and an empty result would have told them none of it. See [dare](dare.md) for the enumerators.
+**Rejections carry the Riccati solver's own `dare_error` verbatim**, with one refusal of the gain's own: `non_positive_definite_r` when `R + B'PB`, the cost's Hessian in the first input, is not positive definite at the solution, which leaves the cost unbounded below. `dare` solves the equation for an indefinite `R`, and an indefinite `R` with a positive definite `R + B'PB` still has a minimizing gain (see [dare](dare.md)). Otherwise the gain is a function of that solve, so it forwards the enumerator rather than restating the cause under a second name -- an unstabilizable pair, a singular state matrix and a non-converged factorization send the caller to fix three different things, and an empty result would have told them none of it. See [dare](dare.md) for the enumerators.
 
 ### lqr_gain (with cross-weight)
 
@@ -62,32 +62,36 @@ Infinite-horizon LQR gain with state-input cross-weight N: K = (R + B'PB)^{-1} (
 
 ```cpp
 template <ctrlpp_floating_scalar Scalar, std::size_t NX, std::size_t NU,
-          detail::care_solve_method Method = detail::sign_function_care_method>
+          detail::care_solve_method Method = detail::sign_function_care_method,
+          detail::conditioning_policy Cond = detail::pivot_ratio_conditioning>
 ctrlpp::expected<Eigen::Matrix<Scalar, int(NU), int(NX)>, care_error>
 lqr_gain_continuous(const Matrix<Scalar, NX, NX>& A,
                     const Matrix<Scalar, NX, NU>& B,
                     const Matrix<Scalar, NX, NX>& Q,
                     const Matrix<Scalar, NU, NU>& R,
-                    Method method_tag = {});
+                    Method method_tag = {},
+                    Cond cond_tag = {});
 ```
 
-Continuous-time gain `K = R^{-1} B' P` where P solves `A'P + PA - PBR^{-1}B'P + Q = 0`. Reports through `care_error`, forwarding the continuous solver's enumerator. `Method` is one of the three method tags [care](dare.md#care) takes (`detail::sign_function_care_method`, the default; `detail::schur_care_method`; `detail::balanced_schur_care_method`); the conditioning policy is always the default `detail::pivot_ratio_conditioning`.
+Continuous-time gain `K = R^{-1} B' P` where P solves `A'P + PA - PBR^{-1}B'P + Q = 0`. Reports through `care_error`, forwarding the continuous solver's enumerator. `Method` is one of the three method tags [care](dare.md#care) takes (`detail::sign_function_care_method`, the default; `detail::schur_care_method`; `detail::balanced_schur_care_method`), and `Cond` the conditioning policy `care` takes. Both tags are forwarded to the solve, and `R` takes the same rank test as in `care`.
 
 **Both weightings are equilibrated first**, by the same common divisor `ctrlpp::care` applies: the smallest power of two at or above their largest entry. This surface does not go through `ctrlpp::care`; it forms `R^{-1}` and the Hamiltonian itself so it can reuse one factorization for the gain, which makes it a second continuous entry point. Without the same equilibration the two would answer different populations on the same arguments, and a caller cannot be expected to know which of them rescales.
 
 Nothing is unscaled afterwards, and that is not an omission: the gain is homogeneous of degree **zero** in the common weight scale, since dividing `R` by `s` multiplies `R^{-1}` by `s` while dividing the solution by `s`. The gain formed from the equilibrated quantities is the caller's gain exactly. Only a solution would need multiplying back, and this surface does not return one. See the [numerical-behavior guide](../../guides/patterns/numerical-behavior.md) for what the equilibration buys: swept over eighteen decades of a common rescale in both directions, the equilibrated solver answers all 1,152 draws of both common-scale families, where the unequilibrated default answers 652 and 655.
 
-It makes three rejections of its own before calling anything:
+It makes these rejections of its own before calling anything:
 
 | Condition | Enumerator |
 | --- | --- |
 | a NaN or infinite `A`, `B`, `Q` or `R` | `care_error::non_finite_input` |
+| a nonzero weighting whose largest entry the equilibration divides below `min / eps` | `care_error::arithmetic_limit` |
 | a rank-deficient `R` | `care_error::singular_r` |
+| an `R` whose symmetric part is not positive definite | `care_error::non_positive_definite_r` |
 | a Hamiltonian that overflowed while being assembled | `care_error::non_finite_input` |
 
-The middle one is worth stating explicitly, because this surface forms `R^{-1}` itself through an `LDLT` factorization rather than going through the Hamiltonian build, and **that factorization fails quietly**: its solve zeroes the rank-deficient directions instead of producing infinities. Without the rank test, a zero `R` would produce a finite `R^{-1}` of zeros, an entirely finite Hamiltonian describing a plant with no control authority, and a sign-function iteration that stagnates on it -- reported as `sign_function_stagnated`, which sends the caller to look at convergence rather than at the weighting they passed.
+`R` takes the rank test the Hamiltonian build applies in `care`, a column-pivoting QR factorization with the reciprocal-pivot tolerance `NU * eps`, and this surface then forms `R^{-1}` from that factorization. Where `care` uses the same factorization for `B R^{-1} B'`, this surface inverts it, so the two assemble their Hamiltonians differently and can disagree on a marginal pose: on 4,600 random poses they disagree on 53. The gain then also needs a Cholesky factorization of `(R + R') / 2` to complete, which `care` does not ask: the Popov function tends to `R` at high frequency, so a negative-definite or indefinite `R` leaves the cost `x'Qx + u'Ru` unbounded below and there is no regulator, even where the equation has a stabilizing solution. With `A = -1`, `B = 1`, `Q = 0.5` and `R = -1` that solution is `P = 0.2929`; `care` returns it and this surface refuses.
 
-Past those three, every method makes one further refusal, and it applies to every solve rather than to malformed input:
+Past those rejections, every method makes one further refusal, and it applies to every solve rather than to malformed input:
 
 | Condition | Enumerator | Methods |
 | --- | --- | --- |
@@ -133,11 +137,11 @@ struct sign_function_care_method
 };
 ```
 
-**Neither `lqr_gain_continuous` nor `care` forwards the tag's value**: both take the tag for its type and run the solve with a default-constructed one, so `warmup_iterations` is `3` whatever the caller sets (see [Limitations](#limitations)). What follows describes the member as the iteration reads it.
+Both `lqr_gain_continuous` and `care` forward the tag the caller passes to the solve.
 
-`warmup_iterations` is the number of Newton steps taken before the non-contraction guard arms. After the window, a step whose change grows rather than shrinks ends the solve with `care_error::sign_function_stagnated`; inside it, growth is allowed, because the determinantal scaling makes large corrections in the early steps. Raising it trades a later decline for a chance at an answer; lowering it declines sooner.
+`warmup_iterations` is the number of Newton steps taken before the non-contraction guard arms. After the window, a step whose change grows rather than shrinks ends the solve with `care_error::sign_function_stagnated`; inside it, growth is allowed, because the determinantal scaling makes large corrections in the early steps. Raising it trades a later decline for a chance at an answer; lowering it declines sooner. The first step has no earlier change to compare with, so the guard never arms there, and a negative value behaves as zero.
 
-It is a knob rather than a constant because the number of such early steps is a property of the input's conditioning and is not derivable from the scalar type or the dimension. The default's provenance is stated rather than implied: swept over 3,456 draws spanning eighteen decades of weight scale in each direction, every value from 0 to the iteration cap of 40 produced identical outcomes, so `3` is retained because it moves nothing on that evidence.
+It is a knob rather than a constant because the number of such early steps is a property of the input's conditioning and is not derivable from the scalar type or the dimension. The default's provenance is stated rather than implied: swept over 3,456 draws spanning eighteen decades of weight scale in each direction, every value from 0 to the iteration cap of 40 produced identical outcomes, so `3` is retained because it moves nothing on that evidence. The outcome can still depend on it: on some random plants a window of `0` declines a pose the default answers, because the second step's change grows.
 
 **The knob cannot break the result contract.** The guard bounds wasted work; it does not decide acceptance. Whatever the iteration produces is still verified against the caller's own Hamiltonian before it is reported, under every value.
 
@@ -356,10 +360,6 @@ int main()
 ### The finite-horizon recursions do not test their factorization
 
 `lqr_finite` and `lqr_tv_gains` solve `(R + B'P B) K = B'P A` at every step with a column-pivoting QR factorization and no rank test, so a singular `R + B'P B` yields a solution of the rank-deficient system rather than a refusal. `lqr_finite` also tests nothing about its operands: a non-finite `A`, `B`, `Q`, `R` or `Qf` gives non-finite gains. `lqr_tv_gains` refuses non-finite operands and mismatched lengths but not a singular step.
-
-### The sign-function tag's warmup_iterations is not forwarded
-
-`lqr_gain_continuous` and both `care` overloads take the method tag as an argument but do not pass its value on: the sign-function solve always runs with `warmup_iterations = 3`. Setting the member on the tag the caller passes has no effect.
 
 ## See Also
 

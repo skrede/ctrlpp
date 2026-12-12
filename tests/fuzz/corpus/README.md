@@ -79,6 +79,35 @@ minimum 88 bytes
 `tools/fuzz_corpus_encode.py` writes exactly this order and carries the same wording in its own
 header, so the tool and this document cannot drift apart without one of them being visibly wrong.
 
+Each target has a wide twin, `fuzz_care_wide` and `fuzz_dare_wide`, which reads the same layout and
+five optional bytes after the eleven fields. The gating targets ignore the optional bytes and pose
+only the plain pose in double, under the default method in `fuzz_care`. The wide twins read
+everything, and they reach defects that are documented and not yet repaired: the Schur method's
+acceptance is a residual test, which accepts answers short of half a significand in float and on
+graded plants in double, and the discrete forward-error estimate under-predicts the error by its
+first-order term, in float and on a weight disparity in double. Both twins are
+listed in `tests/fuzz/known_red.txt` with those reasons, so they run and report without failing a
+run, and they have no seed directory of their own. A byte that is absent reads as zero, and all five
+at zero are the plain pose above, so every 88-byte seed in this directory keeps the meaning it was
+authored with and the source revision column still stands:
+
+```
+byte 88   flags: bits 0-1 the continuous method (0 sign function, 1 Schur, 2 balanced Schur;
+          3 reads as the sign function), bit 2 single precision, bit 3 the answerable family
+byte 89   int8 grading exponent g: the exact similarity D^-1 A D with D = diag(1, 2^g)
+byte 90   int8 state-weight exponent: Q is scaled by 2^(8 b)
+byte 91   int8 input-weight exponent: R is scaled by 2^(8 b)
+byte 92   int8 column shrink s, discrete target only: A's second column is scaled by 2^-s
+```
+
+Each exponent is clamped to a range that keeps the scaled operands finite in the chosen precision.
+The answerable family replaces the filtered pose with diagonal `A` of two real modes at least 0.5
+apart (and at least 0.25 from zero in the discrete target), input entries and weights in [0.5, 2],
+and the exponents unapplied; every method must answer it, so a refusal there aborts. Outside the
+family a refusal is still not a verdict, and both targets instead abort before the first input when
+a fixed closed-form pose is refused or answered inaccurately in either precision, so a solver that
+refuses everything cannot leave a run green.
+
 A stored field is not the value the target solves with, in two separate ways, and a reader of the
 tables below needs both. Each of the first ten is clamped to the bound the decoder states and then
 flushed to exact zero below the floor the decoder derives from that bound, so a value under the

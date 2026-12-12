@@ -282,6 +282,7 @@ Refusals:
 | `dare_error::singular_u11` | the top-left block of the reordered invariant-subspace basis is singular; P cannot be extracted. **Covers two different situations -- see below** |
 | `dare_error::non_psd_solution` | the extracted P is not positive semi-definite to rounding: a Cholesky factorization of P, scaled by an exact power of two and shifted by a derived multiple of the identity, fails. The check accepts every matrix within one rounding per entry of a positive semi-definite one; see [the definiteness check](../../guides/patterns/numerical-behavior.md#what-the-library-does-guard-against) for the shift and the band it accepts |
 | `dare_error::schur_failed` | the real Schur factorization did not converge |
+| `dare_error::non_positive_definite_r` | `lqr_gain` only, never `dare`: `R + B'PB`, the cost's Hessian in the first input, is not positive definite at the solution (its Cholesky factorization fails), so the cost is unbounded below and no gain minimizes it |
 | `dare_error::arithmetic_limit` | finite inputs could not produce a verified stabilizing solution at the scalar type's precision. Specifically: the equilibrated answer's estimated relative forward error exceeded `sqrt(eps)`, so it retains less than half the significand; its closed-loop spectrum or gain solve did not verify; a magnitude the equilibrated verification needs could not be formed; the weights overflowed while being equilibrated; the solution overflowed while being rescaled; the rescaled solution failed the positive-semi-definiteness test at its returned scale; the direct check at the caller's scale resolved and refuted the carried claim; the direct check failed to resolve for any reason other than the gain leaving the range at the caller's scale; or the equilibrated and returned gains, both formed, disagreed by more than the counted-operation margin |
 
 A weighting that vanishes under equilibration is `singular_r` rather than
@@ -310,7 +311,15 @@ than of the answer, which is why it reports `arithmetic_limit` rather than
 
 An indefinite state weighting is not a supported input. `Q = -I` on an otherwise
 well-posed pair leaves fewer than n eigenvalues of the symplectic spectrum inside
-the unit disk, so it is refused as `non_stabilizable`.
+the unit disk, so it is refused as `non_stabilizable`. An indefinite input
+weighting is solved: `dare` and `care` solve the equation for any nonsingular `R`,
+as an H-infinity design needs. Whether the gain minimizes a cost is the regulator's
+question, and in discrete time the condition is `R + B'PB > 0`, not `R > 0`: with
+`A = 0.5`, `B = 1`, `Q = 1` and `R = -0.1` the solution is `P = 0.9721` and
+`R + B'PB = 0.872`, so the cost is strictly convex and `lqr_gain` returns the
+minimizing gain, while with `B = 0.25` and `R = -1` the solution `P = 1.3765` gives
+`R + B'PB = -0.914` and `lqr_gain` refuses with `non_positive_definite_r`. In
+continuous time the condition is `R > 0`, which `lqr_gain_continuous` tests.
 
 ### What `singular_u11` covers, and what `non_stabilizable` misses
 
@@ -460,9 +469,8 @@ ctrlpp::expected<care_result<Scalar, NX>, care_error> care(const Matrix<Scalar, 
 Reduces to standard form with `Q' = Q - N R^{-1} N'` and `A' = A - B R^{-1} N'`
 and delegates to the standard solver; `P` is shared by both posings. Before the
 reduction it refuses `non_finite_input` when `A`, `B`, `Q`, `R` or `N` holds a NaN
-or an infinity, and `singular_r` when the caller's `R` fails the rank test. A
-`Q'` or `A'` that overflows reaches the standard solver and is refused there as
-`non_finite_input`.
+or an infinity, and `singular_r` when the caller's `R` fails the rank test. A `Q'`
+or `A'` that overflows is refused as `arithmetic_limit`.
 
 ### care_error
 
@@ -477,21 +485,32 @@ enum class care_error
     schur_failed,
     sign_function_stagnated,
     unverified_solution,
+    arithmetic_limit,
+    non_positive_definite_r,
 };
 ```
 
 | Enumerator | Condition |
 | --- | --- |
 | `care_error::non_lhp_stabilizable` | fewer than n eigenvalues of `H` lie in the open left half-plane: the Schur reordering placed fewer than n, or the sign-function projector has rank below n. An uncontrollable mode with positive real part brings its reflection into the left half-plane, so such a pair reaches `singular_u11` instead |
-| `care_error::non_finite_input` | `A`, `B`, `Q` or `R` holds a NaN or an infinity, or a quantity the solve forms is not finite: the assembled Hamiltonian, the Schur factors, a sign-function iterate, the extracted `P`, or `P` multiplied back to the caller's scale |
+| `care_error::non_finite_input` | `A`, `B`, `Q` or `R` holds a NaN or an infinity, or a quantity the solve forms is not finite: the assembled Hamiltonian, the Schur factors, a sign-function iterate or the extracted `P` |
 | `care_error::singular_r` | `R` is rank-deficient to the reciprocal-pivot tolerance `NU * eps` relative to its largest pivot; the standard overload tests the equilibrated `R`, the cross-weight overload the caller's |
 | `care_error::singular_u11` | the top-left block of the stable-subspace basis is singular; as for [`dare_error::singular_u11`](#what-singular_u11-covers-and-what-non_stabilizable-misses), this covers both a pair with no stabilizing solution and a numerical failure to separate the subspace |
 | `care_error::non_psd_solution` | the extracted `P` is not positive semi-definite to rounding |
 | `care_error::schur_failed` | the real Schur factorization did not converge (Schur methods only) |
 | `care_error::sign_function_stagnated` | the sign-function method produced nothing it could verify: a non-finite scaling factor, a step whose change grew after the warm-up, a change magnitude that could not be resolved, the 40-step cap reached, or an extracted `P` that failed the residual or closed-loop check |
 | `care_error::unverified_solution` | a Schur method's extracted `P` failed the residual or closed-loop check |
+| `care_error::arithmetic_limit` | finite operands whose arithmetic left the normal range before the solve: the equilibration divided the largest entry of a nonzero weighting below `min / eps`, where the weighting has lost significand as a whole and the solve would answer a different problem; the cross-weight reduction overflowed; or `P` overflowed while being multiplied back to the caller's scale |
+| `care_error::non_positive_definite_r` | `lqr_gain_continuous` only, never `care`: the symmetric part of `R` is not positive definite, so the cost is unbounded below; tested after the rank test, on the same `R` |
 
-Only `non_finite_input` and `singular_r` report a property of the operands at any
+With the largest entries of the two weightings more than `eps / min` apart, `2^970`
+(about `1e292`) in `double` and `2^103` (about `1e31`) in `float`, the smaller
+weighting is refused: `A = -1`, `B = 1`, `Q = 1e-165`, `R = 1e160` has the
+representable answer `5e-166` and is refused as `arithmetic_limit` rather than
+answered with `P = 0`. A negligible entry beside larger ones in the same weighting
+may go subnormal without a refusal: `Q = [3 1e-310; 1e-310 3]` is answered.
+
+Only `non_finite_input`, `singular_r` and `non_positive_definite_r` report a property of the operands at any
 distance from the precision's resolution boundary; below it, which refusal an
 input carries is decided by rounding, so branch on `has_value()`.
 
