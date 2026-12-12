@@ -9,9 +9,11 @@
 
 #include <cmath>
 #include <numbers>
+#include <algorithm>
 
 using namespace ctrlpp;
 using Catch::Matchers::WithinAbs;
+using Catch::Matchers::WithinRel;
 
 // --- Cubic path ---
 
@@ -192,8 +194,19 @@ TEST_CASE("septic_path_peak_derivatives returns expected values", "[trajectory][
 {
     auto peaks = septic_path_peak_derivatives<double>();
     CHECK_THAT(peaks[0], WithinAbs(35.0 / 16.0, 1e-12));
-    CHECK_THAT(peaks[1], WithinAbs(7.5132, 1e-3));
+    CHECK_THAT(peaks[1], WithinAbs(84.0 * std::sqrt(5.0) / 25.0, 1e-14));
     CHECK_THAT(peaks[2], WithinAbs(52.5, 1e-12));
+
+    // The acceleration peaks at tau = (5 - sqrt 5) / 10, where the jerk vanishes; a dense scan agrees.
+    double const tau_peak = (5.0 - std::sqrt(5.0)) / 10.0;
+    CHECK_THAT(septic_path(tau_peak).dddq, WithinAbs(0.0, 1e-12));
+    double scanned = 0.0;
+    for(int i = 0; i <= 200000; ++i)
+    {
+        scanned = std::max(scanned, std::abs(septic_path(static_cast<double>(i) / 200000.0).ddq));
+    }
+    CHECK(scanned <= peaks[1]);
+    CHECK_THAT(scanned, WithinRel(peaks[1], 1e-9));
 }
 
 TEST_CASE("harmonic_path_peak_derivatives returns expected values", "[trajectory][path][peaks]")

@@ -16,15 +16,15 @@ class double_s_solve : protected double_s_rest_to_rest<Scalar>
     using base = double_s_rest_to_rest<Scalar>;
 
 protected:
-    // The zero-displacement branch is keyed on exact equality: a displacement small enough to underflow the
-    // rest of the algebra is a rejection `create` makes, not a command rounded down to a standstill.
+    // The standstill branch is keyed on exact equality: a displacement small enough to underflow the rest of
+    // the algebra is a rejection `create` makes, not a command rounded down to a standstill.
     // @cite biagiotti2008 -- Sec. 3.4, eq. (3.17)-(3.33), Fig. 3.18, p.79-96
     template <typename Config>
     explicit double_s_solve(Config const& cfg)
         : base{cfg}
     {
         auto const h_signed = cfg.q1 - cfg.q0;
-        if(h_signed == Scalar{0})
+        if(h_signed == Scalar{0} && cfg.v0 == Scalar{0} && cfg.v1 == Scalar{0})
         {
             this->m_sigma = Scalar{1};
             this->m_degenerate = true;

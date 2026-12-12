@@ -984,3 +984,69 @@ TEMPLATE_TEST_CASE("Trapezoidal: a command no acceleration realizes is unreachab
         CHECK(created.error() == ctrlpp::trajectory_error::unreachable_boundary_velocity);
     }
 }
+
+TEST_CASE("Trapezoidal: a request within fifteen roundings of the current duration keeps the profile", "[trajectory][trapezoidal]")
+{
+    // Recorded commands whose solve for a request one unit in the last place above the duration lands at the
+    // current cruise velocity or above the velocity limit; the request is met by the profile as it stands.
+    for(auto const& cfg :
+            {ctrlpp::trapezoidal_trajectory<double>::config{
+                     .q0 = 0.0, .q1 = -14.043226394098713, .v_max = 0.029092630834589302, .a_max = 0.23318000021244734, .v0 = -0.015224523854183982, .v1 = -0.027873009603477022},
+                    ctrlpp::trapezoidal_trajectory<double>::config{
+                            .q0 = 0.0, .q1 = -0.038633321130358209, .v_max = 2.1723006044670905, .a_max = 28.68003546973355, .v0 = -1.9523752474532412, .v1 = -1.490285676337348}})
+    {
+        auto profile = built(cfg);
+        auto const duration = profile.duration();
+        auto const phases = profile.phase_durations();
+        auto const request = std::nextafter(duration, 2.0 * duration);
+        CAPTURE(duration, request);
+        REQUIRE(profile.can_rescale_to(request).has_value());
+        REQUIRE(profile.rescale_to(request).has_value());
+        CHECK(profile.duration() == duration);
+        CHECK(profile.phase_durations() == phases);
+    }
+}
+
+TEST_CASE("Trapezoidal: a request just past rounding of the current duration is unrepresentable", "[trajectory][trapezoidal]")
+{
+    // Recorded commands whose requests lie 28 and 103 units in the last place above the duration, past the
+    // fifteen roundings that keep the profile. The solved cruise velocity rounds above the velocity limit, or the
+    // plateau's discriminant to below zero, although every longer duration is reachable, so the request is refused
+    // as unrepresentable rather than as unreachable.
+    struct recorded
+    {
+        ctrlpp::trapezoidal_trajectory<double>::config cfg;
+        double request;
+    };
+    for(auto const& r : {recorded{{.q0 = 0.0, .q1 = -22.649844610764493, .v_max = 13.109992242088527, .a_max = 49.026169647897014, .v0 = 7.5610278703317571, .v1 = -0.11039809766956529},
+                                 2.1915414858870932},
+                recorded{{.q0 = 0.0, .q1 = 19.249930556981752, .v_max = 2.3086589591425164, .a_max = 0.045845668207451902, .v0 = 0.0041808825696350296, .v1 = -1.8673950799132875},
+                        111.3360108964652}})
+    {
+        auto profile = built(r.cfg);
+        CAPTURE(profile.duration(), r.request);
+        REQUIRE(r.request > profile.duration());
+        auto const refused = profile.can_rescale_to(r.request);
+        REQUIRE_FALSE(refused.has_value());
+        CHECK(refused.error() == ctrlpp::trajectory_error::unrepresentable_duration);
+        CHECK(profile.can_rescale_to(profile.duration() * (1.0 + 1e-9)).has_value());
+    }
+}
+
+TEST_CASE("Trapezoidal: peak_velocity is the sampled peak after a valley rescale, cruise_velocity the cruise", "[trajectory][trapezoidal]")
+{
+    auto profile = built({.q0 = 0.0, .q1 = 10.0, .v_max = 3.0, .a_max = 1.0, .v0 = 1.5, .v1 = 0.5});
+    REQUIRE(profile.peak_velocity() == profile.cruise_velocity());
+    REQUIRE(profile.rescale_to(12.0).has_value());
+
+    // The valley cruises below the entry velocity, so the peak is the boundary velocity at t = 0.
+    REQUIRE(profile.cruise_velocity() < 1.5);
+    REQUIRE(profile.peak_velocity() == 1.5);
+    REQUIRE(sampled_peak_speed(profile) == std::abs(profile.peak_velocity()));
+
+    // In the negative frame both carry the sign of the travel.
+    auto mirrored = built({.q0 = 0.0, .q1 = -10.0, .v_max = 3.0, .a_max = 1.0, .v0 = -1.5, .v1 = -0.5});
+    REQUIRE(mirrored.rescale_to(12.0).has_value());
+    REQUIRE(mirrored.peak_velocity() == -1.5);
+    REQUIRE(mirrored.cruise_velocity() == -profile.cruise_velocity());
+}

@@ -163,13 +163,15 @@ tridiagonal one, also solved in $O(n)$.
 
 A smoothing spline trades interpolation for smoothness when the waypoints
 are noisy. ctrlpp's smoothing spline has zero acceleration at both ends and
-solves for the second derivatives $d$ at the interior knots:
+solves for the second derivatives $d$ at the interior knots
+[1, Sec. 4.4.5, eq. (4.29)--(4.35), pp. 181--182]:
 
 $$
-(R + \lambda Q^\top Q) \, d = Q^\top q, \qquad \lambda = \frac{2 (1 - \mu)}{3 \mu}
+(R + \lambda Q^\top Q) \, d = Q^\top q, \qquad \lambda = \frac{1 - \mu}{\mu}
 $$
 
-where $R$ is the tridiagonal smoothness matrix of the knot spacings, $Q$
+where $R$ is the tridiagonal smoothness matrix of the knot spacings (the
+book's weight $(1 - \mu) / (6 \mu)$ multiplies $A = 6R$), $Q$
 the second-difference matrix and $q$ the waypoints. The smoothed knot
 positions are $q - \lambda Q d$. The weight $\mu \in (0, 1]$ sets the
 tradeoff: $\mu = 1$ gives $\lambda = 0$ and the interpolating spline, and

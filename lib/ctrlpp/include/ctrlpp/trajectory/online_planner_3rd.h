@@ -100,7 +100,7 @@ public:
 
     online_planner_diagnostics<Scalar> const& diagnostics() const { return this->m_diagnostics; }
 
-    void reset(Scalar q0)
+    void reset(Scalar q0, Scalar t0 = Scalar{0})
     {
         this->m_q = q0;
         this->m_v = Scalar{0};
@@ -109,8 +109,8 @@ public:
         this->m_v_ref = Scalar{0};
         this->m_a_ref = Scalar{0};
         this->m_target = q0;
-        this->m_t_ref = Scalar{0};
-        this->m_t_last = Scalar{0};
+        this->m_t_ref = t0;
+        this->m_t_last = t0;
         this->m_phase_count = 0;
         this->m_duration = Scalar{0};
         this->m_settled = true;

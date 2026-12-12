@@ -599,3 +599,54 @@ TEST_CASE("synchronize: empty view succeeds", "[trajectory][sync]")
     std::array<ctrlpp::trapezoidal_trajectory<double>, 0> none{};
     REQUIRE(ctrlpp::synchronize(std::span<ctrlpp::trapezoidal_trajectory<double>>{none}).has_value());
 }
+
+TEST_CASE("synchronize: a straight-line move whose axis durations differ by rounding synchronizes", "[trajectory][sync]")
+{
+    // Recorded straight-line moves: the second axis's displacement and limits are the first's scaled by a common
+    // factor, so the two durations are equal and differ only by rounding.
+    struct recorded
+    {
+        double h;
+        double v_max;
+        double a_max;
+        double scale;
+    };
+    for(auto const& r : {recorded{6.7715943272539976, 1.4647878454536374, 7.4565424775220466, 4.0162838645499184},
+                recorded{3.075752799532669, 1.0642476073580032, 0.41949199848317659, 0.40772120617294905}})
+    {
+        auto a = ctrlpp::trapezoidal_trajectory<double>::create({.q0 = 0.0, .q1 = r.h, .v_max = r.v_max, .a_max = r.a_max});
+        auto b = ctrlpp::trapezoidal_trajectory<double>::create({.q0 = 0.0, .q1 = r.h * r.scale, .v_max = r.v_max * r.scale, .a_max = r.a_max * r.scale});
+        REQUIRE(a.has_value());
+        REQUIRE(b.has_value());
+        REQUIRE(a->duration() != b->duration());
+        auto const slowest = std::max(a->duration(), b->duration());
+        REQUIRE(ctrlpp::synchronize(*a, *b).has_value());
+        CHECK(std::max(a->duration(), b->duration()) == slowest);
+        CHECK(slowest - std::min(a->duration(), b->duration()) <= 15.0 * std::numeric_limits<double>::epsilon() * slowest);
+    }
+}
+
+TEST_CASE("synchronize: a stationary axis is held for the common duration", "[trajectory][sync]")
+{
+    auto const check_held = [](auto const& still, double duration)
+    {
+        REQUIRE(still.duration() == duration);
+        for(int i = 0; i <= 16; ++i)
+        {
+            auto const pt = still.evaluate(duration * static_cast<double>(i) / 16.0);
+            REQUIRE(pt.position[0] == 0.3);
+            REQUIRE(pt.velocity[0] == 0.0);
+            REQUIRE(pt.acceleration[0] == 0.0);
+        }
+    };
+
+    auto trap_moving = trapezoidal_axis({.q0 = 0.0, .q1 = 1.0, .v_max = 1.0, .a_max = 1.0});
+    auto trap_still = trapezoidal_axis({.q0 = 0.3, .q1 = 0.3, .v_max = 1.0, .a_max = 1.0});
+    REQUIRE(ctrlpp::synchronize(trap_moving, trap_still).has_value());
+    check_held(trap_still, trap_moving.duration());
+
+    auto ds_moving = double_s_axis({.q0 = 0.0, .q1 = 1.0, .v_max = 1.0, .a_max = 1.0, .j_max = 1.0});
+    auto ds_still = double_s_axis({.q0 = 0.3, .q1 = 0.3, .v_max = 1.0, .a_max = 1.0, .j_max = 1.0});
+    REQUIRE(ctrlpp::synchronize(ds_moving, ds_still).has_value());
+    check_held(ds_still, ds_moving.duration());
+}

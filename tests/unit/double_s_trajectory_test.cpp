@@ -629,9 +629,10 @@ TEST_CASE("double_s: a command below the transition distance is rejected", "[tra
 {
     using traj_t = ctrlpp::double_s_trajectory<double>;
 
-    // A zero commanded displacement is realizable by exactly one member of this
-    // family, the standstill, and only when both boundary velocities are zero.
-    // Anything else asks the axis to change speed while covering no ground.
+    // A zero commanded displacement is realizable by the standstill and by the
+    // direct transition between opposite equal velocities, which sweeps exactly
+    // zero. Any other pair asks the axis to change speed while covering no ground
+    // that this family can express.
     auto const standstill =
         traj_t::create({.q0 = 5.0, .q1 = 5.0, .v_max = 5.0, .a_max = 10.0, .j_max = 100.0});
     REQUIRE(standstill.has_value());
@@ -1170,4 +1171,67 @@ TEMPLATE_TEST_CASE("Double-S: the velocity-bounded jerk time steps down at most 
     }
     CAPTURE(most_steps);
     CHECK(most_steps <= 4);
+}
+
+TEST_CASE("double_s: zero displacement between opposite equal velocities is realizable", "[trajectory][double_s]")
+{
+    using traj_t = ctrlpp::double_s_trajectory<double>;
+    constexpr double v_max = 5.0, a_max = 10.0, j_max = 100.0;
+
+    for(double const v0 : {1.0, -1.0})
+    {
+        CAPTURE(v0);
+        auto const profile = built({.q0 = 5.0, .q1 = 5.0, .v_max = v_max, .a_max = a_max, .j_max = j_max, .v0 = v0, .v1 = -v0});
+        REQUIRE(profile.duration() > 0.0);
+
+        // One jerk-limited ramp from v0 to -v0, point-symmetric about its midpoint, so it returns to the start.
+        auto const phases = profile.phase_durations();
+        CHECK(phases[3] == 0.0);
+        CHECK_THAT(profile.duration(), WithinRel(2.0 / a_max + a_max / j_max, 1e-12));
+
+        auto const start = profile.evaluate(0.0);
+        auto const end = profile.evaluate(profile.duration());
+        CHECK(start.velocity[0] == v0);
+        CHECK(end.velocity[0] == -v0);
+        CHECK(end.position[0] == 5.0);
+
+        constexpr int samples = 2000;
+        double const dt = profile.duration() / samples;
+        auto previous = start;
+        for(int i = 1; i <= samples; ++i)
+        {
+            auto const pt = profile.evaluate(dt * static_cast<double>(i));
+            CHECK(std::abs(pt.velocity[0]) <= std::abs(v0));
+            CHECK(std::abs(pt.acceleration[0]) <= a_max);
+            CHECK(std::abs(pt.position[0] - previous.position[0]) <= std::abs(v0) * dt * (1.0 + 1e-12));
+            previous = pt;
+        }
+        CHECK_THAT(profile.evaluate(profile.duration() - dt).position[0], WithinAbs(5.0, std::abs(v0) * dt * (1.0 + 1e-12)));
+    }
+
+    auto const unequal = traj_t::create({.q0 = 5.0, .q1 = 5.0, .v_max = v_max, .a_max = a_max, .j_max = j_max, .v0 = 1.0, .v1 = -0.5});
+    REQUIRE_FALSE(unequal.has_value());
+    CHECK(unequal.error() == ctrlpp::trajectory_error::unreachable_boundary_velocity);
+    auto const same = traj_t::create({.q0 = 5.0, .q1 = 5.0, .v_max = v_max, .a_max = a_max, .j_max = j_max, .v0 = 1.0, .v1 = 1.0});
+    REQUIRE_FALSE(same.has_value());
+    CHECK(same.error() == ctrlpp::trajectory_error::unreachable_boundary_velocity);
+}
+
+TEST_CASE("double_s: a rest-to-rest rescale realizes at least the request", "[trajectory][double_s]")
+{
+    // A recorded request whose single rebuild at the quotient scale realized one unit in the last place short of it.
+    auto profile = built({.q0 = 0.0, .q1 = 1.0, .v_max = 1.0, .a_max = 1.0, .j_max = 1.0});
+    double const request = profile.duration() * 1.01;
+    REQUIRE(profile.rescale_to(request).has_value());
+    CHECK(profile.duration() >= request);
+    CHECK(profile.duration() <= request * (1.0 + 8.0 * std::numeric_limits<double>::epsilon()));
+
+    for(int k = 2; k <= 200; ++k)
+    {
+        auto retimed = built({.q0 = 0.0, .q1 = 1.0, .v_max = 1.0, .a_max = 1.0, .j_max = 1.0});
+        double const target = retimed.duration() * (1.0 + 0.01 * static_cast<double>(k));
+        CAPTURE(k);
+        REQUIRE(retimed.rescale_to(target).has_value());
+        CHECK(retimed.duration() >= target);
+    }
 }

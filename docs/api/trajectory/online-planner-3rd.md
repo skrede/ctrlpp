@@ -159,10 +159,10 @@ Returns the settle test of the last `sample`: true when the distance to the targ
 ### reset
 
 ```cpp
-void reset(Scalar q0);
+void reset(Scalar q0, Scalar t0 = Scalar{0});
 ```
 
-Reset state to position `q0` with zero velocity and zero acceleration, with the target at `q0` and the time reference at zero. `is_settled()` becomes true and `diagnostics()` reports `settled`.
+Reset state to position `q0` with zero velocity and zero acceleration, with the target at `q0` and the time reference at `t0`. `is_settled()` becomes true and `diagnostics()` reports `settled`. Pass the clock's current time as `t0` when the clock does not restart at zero: the next `update` plans from the last sampled time, which `reset` sets to `t0`, so with the default a first `sample(1000.0)` after `update` reads the profile a thousand seconds in and returns the target.
 
 ## Profile Behavior
 

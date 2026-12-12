@@ -42,6 +42,14 @@ protected:
         {
             return ctrlpp::unexpected(trajectory_error::duration_shorter_than_current);
         }
+        if(this->is_standstill())
+        {
+            return this->held_state(T_new);
+        }
+        if(this->meets_current(T_new))
+        {
+            return this->current_state();
+        }
 
         auto const h = std::abs(this->m_q1 - this->m_q0);
         auto const a = this->m_a;
@@ -89,13 +97,11 @@ protected:
             auto const b = (this->m_v0 + this->m_v1) + a * T_new;
             auto const c = a * h + v_sum_sq / Scalar{2};
             auto const disc = b * b - Scalar{4} * c;
-            if(!std::isfinite(disc))
+            // The plateau spans every duration from the current one to its supremum, so a negative discriminant
+            // is rounding, as a non-finite one is.
+            if(!std::isfinite(disc) || !(disc >= Scalar{0}))
             {
                 return ctrlpp::unexpected(trajectory_error::unrepresentable_duration);
-            }
-            if(!(disc >= Scalar{0}))
-            {
-                return ctrlpp::unexpected(trajectory_error::unreachable_duration);
             }
             auto const root = std::sqrt(disc);
             v = (b > Scalar{0}) ? (Scalar{2} * c / (b + root)) : ((b - root) / Scalar{2});
@@ -162,6 +168,11 @@ protected:
             }
         }
 
+        // The duration falls as the cruise velocity rises, so for a longer request a solve above the limit is rounding.
+        if(v > this->m_v_max)
+        {
+            return ctrlpp::unexpected(trajectory_error::unrepresentable_duration);
+        }
         if(!velocity_in_shape(selected, v, v_lo, v_hi))
         {
             return ctrlpp::unexpected(trajectory_error::unreachable_duration);
@@ -174,7 +185,7 @@ protected:
     bool velocity_in_shape(rescale_shape selected, Scalar v, Scalar v_lo, Scalar v_hi) const
     {
         auto const in_shape = (selected == rescale_shape::plateau) ? (v >= v_hi) : (selected == rescale_shape::ramp_through) ? (v >= v_lo && v <= v_hi) : (v < v_lo);
-        return std::isfinite(v) && v > Scalar{0} && !(v > this->m_v_max) && in_shape;
+        return std::isfinite(v) && v > Scalar{0} && in_shape;
     }
 };
 

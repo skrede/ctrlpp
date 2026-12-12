@@ -126,6 +126,13 @@ protected:
 
     Scalar last_phase_acceleration() const { return (m_decel_duration > Scalar{0}) ? -m_a_d : (m_cruise_duration > Scalar{0} || !(m_accel_duration > Scalar{0})) ? Scalar{0} : m_a_a; }
 
+    // The velocity is piecewise linear through v0, the cruise velocity and v1, so its largest magnitude is one of them.
+    Scalar peak_frame_velocity() const
+    {
+        auto const larger = [](Scalar x, Scalar y) { return std::abs(y) > std::abs(x) ? y : x; };
+        return larger(larger(m_v_v, m_v0), m_v1);
+    }
+
     trapezoidal_rescaled_state<Scalar> current_state() const
     {
         trapezoidal_rescaled_state<Scalar> current;

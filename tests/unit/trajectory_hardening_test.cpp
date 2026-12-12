@@ -1305,7 +1305,7 @@ TEST_CASE("Trapezoidal trajectory preserves representable large-velocity motion"
         CHECK(phases[1] == 0.0);
         CHECK(std::abs(phases[2] - 0.5) <= ramp_rounding_ops * eps * 0.5);
         CHECK(std::abs(built->duration() - 1.0) <= duration_rounding_ops * eps);
-        CHECK(std::abs(built->peak_velocity() - cfg.v0) <= peak_rounding_ops * eps * cfg.v0);
+        CHECK(std::abs(built->cruise_velocity() - cfg.v0) <= peak_rounding_ops * eps * cfg.v0);
         require_swept_displacement(*built, cfg.q1 - cfg.q0, cfg.a_max);
     }
 
@@ -1377,7 +1377,7 @@ TEST_CASE("Trapezoidal trajectory rescale_to emits the valley shape",
     REQUIRE(phases[0] > 0.0);
     REQUIRE(phases[1] > 0.0);
     REQUIRE(phases[2] > 0.0);
-    REQUIRE(std::abs(profile.peak_velocity()) < cfg.v0);
+    REQUIRE(std::abs(profile.cruise_velocity()) < cfg.v0);
 
     require_realized_duration(profile, 10.0);
     require_swept_displacement(profile, cfg.q1 - cfg.q0, cfg.a_max);
@@ -2198,23 +2198,31 @@ TEST_CASE("Trapezoidal rescale_to very long duration",
     require_nonnegative_phases(profile);
 }
 
-TEST_CASE("Trapezoidal rescale_to rejects a zero-distance trajectory",
-          "[trapezoidal][hardening][negative]")
+TEST_CASE("Trapezoidal rescale_to holds a standstill for any longer duration", "[trapezoidal][hardening]")
 {
     ctrlpp::trapezoidal_trajectory<double>::config cfg{
         .q0 = 3.0, .q1 = 3.0, .v_max = 2.0, .a_max = 1.0,
     };
     auto profile = trapezoidal_profile(cfg);
-
-    // A stationary profile reaches its own duration and nothing longer: the
-    // reachable maximum derived from the vanishing-cruise limit is zero at rest,
-    // so every longer request is a typed rejection. No epsilon takes part in that.
     REQUIRE(profile.duration() == 0.0);
 
-    auto const rescaled = profile.rescale_to(1.0);
-    REQUIRE(!rescaled.has_value());
-    REQUIRE(rescaled.error() == ctrlpp::trajectory_error::unreachable_duration);
-    REQUIRE(profile.duration() == 0.0);
+    // A standstill lasts any duration: it is held as a cruise at zero velocity,
+    // exactly, with no arithmetic on the position.
+    REQUIRE(profile.rescale_to(1.0).has_value());
+    REQUIRE(profile.duration() == 1.0);
+    REQUIRE(profile.rescale_to(2.5).has_value());
+    REQUIRE(profile.duration() == 2.5);
+    for(int i = 0; i <= 10; ++i)
+    {
+        auto const pt = profile.evaluate(0.25 * static_cast<double>(i));
+        REQUIRE(pt.position(0) == cfg.q0);
+        REQUIRE(pt.velocity(0) == 0.0);
+        REQUIRE(pt.acceleration(0) == 0.0);
+    }
+
+    auto const shorter = profile.rescale_to(1.0);
+    REQUIRE(!shorter.has_value());
+    REQUIRE(shorter.error() == ctrlpp::trajectory_error::duration_shorter_than_current);
 }
 
 TEST_CASE("Trapezoidal negative direction with non-zero BCs",

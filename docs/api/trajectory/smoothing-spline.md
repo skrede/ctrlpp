@@ -26,13 +26,21 @@ struct config {
 
 ## The mu Parameter
 
-The `mu` parameter maps to an internal regularization weight lambda = 2(1-mu) / (3*mu):
+The spline minimizes B&M's criterion, eq. (4.29), with unit weights:
+
+```
+mu * sum_k (q_k - s(t_k))^2 + (1 - mu) * integral (s''(t))^2 dt
+```
+
+which is de Boor's (Ch. XIV, eq. (1)) with his `p` for `mu`. Divided by `mu`, it weighs the integral by lambda = (1-mu) / mu, the weight of the regularized system below; B&M's own lambda = (1-mu) / (6 mu) multiplies a matrix six times larger. A curve built here at a given `mu` is the one those references define for that `mu`, and the one `scipy.interpolate.make_smoothing_spline` returns at `lam = (1-mu) / mu`.
 
 | mu | Behavior |
 |----|-----------|
 | 1.0 | Exact interpolation (lambda = 0, passes through all waypoints) |
-| 0.5 | Balanced smoothness and data fidelity (lambda = 2/3) |
+| 0.5 | Balanced smoothness and data fidelity (lambda = 1) |
 | near 0 | Maximum smoothness (approaches the least-squares straight line through the data) |
+
+Earlier releases used lambda = 2(1-mu) / (3 mu), two thirds of the criterion's weight, so a given `mu` now gives a smoother curve than it did; a caller who tuned `mu` against the old weight recovers the old curve with `mu_new = 3 mu_old / (2 + mu_old)`.
 
 The domain of `mu` is the half-open interval (0, 1]: mu = 1 is the exact interpolation limit and lambda diverges as mu approaches 0, so mu <= 0 has no defined weight. Values outside the domain (including NaN) are rejected by `create` with `spline_error::mu_out_of_range`.
 

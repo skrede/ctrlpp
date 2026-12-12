@@ -92,7 +92,7 @@ heading or beside the claim it qualifies, and this page links every one of them,
 - [trapezoidal_trajectory: the velocity limit is a precondition](api/trajectory/trapezoidal-trajectory.md#the-velocity-limit-is-a-precondition)
 - [double_s_trajectory: a boundary velocity above `v_max` is refused, with zero tolerance by default](api/trajectory/double-s-trajectory.md#a-boundary-velocity-above-v_max-is-refused-with-zero-tolerance-by-default) -- as for the trapezoidal profile.
 - [double_s_trajectory: composing segments through via points is not supported](api/trajectory/double-s-trajectory.md#composing-segments-through-via-points-is-not-supported) -- as for the trapezoidal profile.
-- [double_s_trajectory: a zero displacement is realized only from rest to rest](api/trajectory/double-s-trajectory.md#a-zero-displacement-is-realized-only-from-rest-to-rest)
+- [double_s_trajectory: a zero displacement is realized only at rest or between opposite equal velocities](api/trajectory/double-s-trajectory.md#a-zero-displacement-is-realized-only-at-rest-or-between-opposite-equal-velocities)
 - [double_s_trajectory: the velocity limit is a precondition](api/trajectory/double-s-trajectory.md#the-velocity-limit-is-a-precondition)
 - [Multi-waypoint paths: chaining point-to-point profiles through via points is not supported](guides/trajectory/multi-waypoint.md#chaining-point-to-point-profiles-through-via-points-is-not-supported) -- the splines, the B-spline and `piecewise_trajectory` are the supported routes.
 

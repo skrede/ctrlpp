@@ -537,3 +537,28 @@ TEMPLATE_TEST_CASE("basis_function stays a partition of unity beside a span of t
         REQUIRE_THAT(static_cast<double>(sum), WithinAbs(1.0, 4.0 * static_cast<double>(std::numeric_limits<Scalar>::epsilon())));
     }
 }
+
+TEST_CASE("make_bspline_interpolation rejects nearly coincident times", "[trajectory][bspline][validation]")
+{
+    // Distinct times one or two units in the last place apart leave the collocation matrix numerically rank
+    // deficient; the least-squares spline the pivoted QR would return misses s(1 + gap) = 5 by about 0.25.
+    std::vector<double> const positions = {0.0, 1.0, 5.0, 2.0, 3.0, 4.0};
+    auto const times_with = [](double gap) { return std::vector<double>{0.0, 1.0, 1.0 + gap, 2.0, 3.0, 4.0}; };
+
+    auto const cubic = ctrlpp::make_bspline_interpolation<double, 3>(times_with(4e-16), positions);
+    REQUIRE_FALSE(cubic.has_value());
+    REQUIRE(cubic.error() == ctrlpp::spline_error::unrepresentable_spline);
+
+    auto const quintic = ctrlpp::make_bspline_interpolation<double, 5>(times_with(1e-14), positions);
+    REQUIRE_FALSE(quintic.has_value());
+    REQUIRE(quintic.error() == ctrlpp::spline_error::unrepresentable_spline);
+
+    // A gap the system resolves still interpolates, at the rounding of its large control points.
+    auto const resolved = ctrlpp::make_bspline_interpolation<double, 3>(times_with(1e-3), positions);
+    REQUIRE(resolved.has_value());
+    auto const times = times_with(1e-3);
+    for(std::size_t i = 0; i < times.size(); ++i)
+    {
+        CHECK_THAT(resolved->evaluate(times[i]).position(0), WithinAbs(positions[i], 1e-11));
+    }
+}

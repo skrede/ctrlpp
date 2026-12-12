@@ -49,7 +49,7 @@ TEST_CASE("Time scaling: cubic path acceleration-limited", "[trajectory][time_sc
 TEST_CASE("Time scaling: septic path jerk-limited", "[trajectory][time_scaling]")
 {
     // h=1, v_max=100, a_max=100, j_max=1
-    // peak_derivs = {35/16, 7.5132, 52.5}
+    // peak_derivs = {35/16, 84 sqrt(5) / 25 ~ 7.5132, 52.5}
     // T_vel = 1*(35/16)/100 = 0.021875
     // T_acc = sqrt(1*7.5132/100) = sqrt(0.075132) ~ 0.2741
     // T_jrk = cbrt(1*52.5/1) = cbrt(52.5) ~ 3.7476

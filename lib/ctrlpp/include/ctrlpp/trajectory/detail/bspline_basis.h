@@ -1,6 +1,12 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_DETAIL_BSPLINE_BASIS_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_DETAIL_BSPLINE_BASIS_H
 
+#include "ctrlpp/trajectory/detail/bspline_checks.h"
+
+#include "ctrlpp/trajectory/trajectory_error.h"
+
+#include "ctrlpp/expected.h"
+
 #include <Eigen/Dense>
 
 #include <array>
@@ -131,6 +137,25 @@ Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic> collocation_matrix(std::ve
             N(i, j) = bspline_basis(static_cast<std::int32_t>(j), p, t, knots);
     }
     return N;
+}
+
+// Distinct but nearly coincident times leave the collocation matrix numerically rank deficient, and the pivoted QR
+// then returns a least-squares spline that misses its waypoints, not an interpolant.
+template <int Degree, typename Scalar>
+ctrlpp::expected<std::vector<Scalar>, spline_error> interpolating_control_points(
+        std::vector<Scalar> const& times, std::vector<Scalar> const& positions, std::vector<Scalar> const& knots)
+{
+    auto const N = collocation_matrix<Degree>(times, knots);
+    auto const qr = N.colPivHouseholderQr();
+    if(qr.rank() < N.cols())
+        return ctrlpp::unexpected(spline_error::unrepresentable_spline);
+
+    Eigen::Matrix<Scalar, Eigen::Dynamic, 1> const rhs = Eigen::Map<Eigen::Matrix<Scalar, Eigen::Dynamic, 1> const>(positions.data(), N.rows());
+    Eigen::Matrix<Scalar, Eigen::Dynamic, 1> const ctrl = qr.solve(rhs);
+    std::vector<Scalar> control_points(ctrl.data(), ctrl.data() + ctrl.size());
+    if(!all_finite(control_points))
+        return ctrlpp::unexpected(spline_error::unrepresentable_spline);
+    return control_points;
 }
 
 }

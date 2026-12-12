@@ -27,14 +27,16 @@ path_point<Scalar> septic_path(Scalar tau)
     };
 }
 
-// ddq_max ~ 7.5132 (non-trivial closed form involving nested radicals).
+// The jerk factors as 840 tau (1 - tau) (1 - 5 tau + 5 tau^2), so the acceleration peaks at tau = (5 - sqrt 5) / 10,
+// where it is 84 sqrt(5) / 25; the book prints it rounded, as 7.5132.
 // @cite biagiotti2008 -- eq. 5.11-5.12
 template <typename Scalar>
 std::array<Scalar, 3> septic_path_peak_derivatives()
 {
+    using std::sqrt;
     return {
             Scalar{35} / Scalar{16},
-            static_cast<Scalar>(7.5132),
+            Scalar{84} * sqrt(Scalar{5}) / Scalar{25},
             Scalar{52.5},
     };
 }

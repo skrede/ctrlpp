@@ -41,7 +41,7 @@ if (!profile) {
 }
 ```
 
-Construction follows the B&M flowchart (Fig 3.18) to solve all phase durations. Handles negative displacement via sigma transformation. A zero displacement produces the standstill, and only when both boundary velocities are zero as well; the zero-displacement branch is keyed on exact equality, so a displacement small enough to underflow the rest of the algebra is a rejection rather than a command rounded down to a resting axis.
+Construction follows the B&M flowchart (Fig 3.18) to solve all phase durations. Handles negative displacement via sigma transformation. A zero displacement with both boundary velocities zero produces the standstill, and one between opposite equal boundary velocities produces a single ramp from one to the other; the standstill branch is keyed on exact equality, so a displacement small enough to underflow the rest of the algebra is a rejection rather than a command rounded down to a resting axis.
 
 Nonzero initial and final velocities `v0`, `v1` are supported through the general B&M Sec 3.4.1 formulation: the acceleration phase ramps from `v0` and the deceleration phase ramps to `v1`, so `evaluate(0)` reports `v0` and `evaluate(duration())` reports `v1`, both with zero acceleration. When `v0 = v1 = 0` the solver reduces exactly to the symmetric Sec 3.4.3 special case.
 
@@ -77,7 +77,7 @@ Checked in order:
 
 A seven-segment profile cannot sweep less ground than the fastest admissible transition from the larger of the two boundary velocities to the smaller one, so a command shorter than that distance is not realizable within this shape, because reaching it would require overshooting the target and returning. That minimum is the swept distance of the cruise-free profile whose peak rises by nothing above the larger boundary velocity, computed from the same ramp expressions the profile is built out of rather than from a separate approximation of them.
 
-A zero commanded displacement is realizable by exactly one member of the family, the standstill, and only when both boundary velocities are zero. Anything else asks the axis to change speed while covering no ground.
+A zero commanded displacement is realizable in two ways: the standstill, with both boundary velocities zero, and the direct transition between opposite equal boundary velocities, `v1 = -v0`, which is point-symmetric about its midpoint and so sweeps exactly zero ground. That transition sits exactly on the bound above. Any other pair asks the axis to change speed while covering no ground this family can express.
 
 ## 7-Segment Structure
 
@@ -114,7 +114,7 @@ The profile degenerates when kinematic limits cannot all be reached:
 | `evaluate` | `void evaluate(Scalar t, Scalar& q, Scalar& dq, Scalar& ddq) const` | The same three values written into caller-provided storage, bit-identical to the by-value form |
 | `duration` | `Scalar duration() const` | Total duration |
 | `is_degenerate` | `bool is_degenerate() const` | True if v_max or a_max not reached |
-| `peak_velocity` | `Scalar peak_velocity() const` | Peak speed reached, in the positive-displacement frame: nonnegative for either direction of travel, unlike `trapezoidal_trajectory::peak_velocity`, which carries the sign of the displacement |
+| `peak_velocity` | `Scalar peak_velocity() const` | The largest velocity reached in the positive-displacement frame, at or above both boundary velocities there: nonnegative for either direction of travel, unlike `trapezoidal_trajectory::peak_velocity`, which is signed. A boundary velocity that opposes the motion can exceed it in magnitude, so the peak speed is the larger of it and the two boundary speeds |
 | `phase_durations` | `std::array<Scalar, 7> phase_durations() const` | Per-segment durations |
 | `rescale_to` | `expected<void, trajectory_error> rescale_to(Scalar T_new)` | Rebuild under scaled limits for multi-axis sync |
 | `can_rescale_to` | `expected<void, trajectory_error> can_rescale_to(Scalar T_new) const` | Whether `rescale_to(T_new)` would succeed, without mutating |
@@ -127,18 +127,18 @@ The rebuild goes back through `create`, so the scaled command is held to the sam
 
 The two boundary velocities are left **unscaled**. They are what the caller commanded the axis to enter and leave with, not limits, and scaling them would land a synchronized axis at the wrong terminal velocity. Displacement, terminal velocity, and continuity then hold by construction. The stored duration stays whatever the rebuilt profile realizes and is never assigned the requested value; it lands within a few units in the last place of it.
 
-With both boundary velocities at rest the duration is exactly proportional to the reciprocal of the scale, so the scale is the ratio of the current duration to the requested one and a single rebuild settles it. With a nonzero boundary velocity that proportionality fails, and the scale is found by halving a bracket that runs from the scale at which the commanded boundary velocities themselves reach the scaled velocity limit up to the profile's own scale. Termination is bracket exhaustion, when the midpoint falls on an endpoint: no tolerance and no iteration cap. The worst case is derived rather than chosen. Halving an interval whose endpoints share a binary exponent reaches the spacing of the representable values after one step more than the significand width, which is 25 evaluations at single precision and 54 at double precision; a bracket spanning several exponents costs one further step per exponent spanned. A derivative step is not used: the duration carries real kinks where the segment shape flips, so a Newton step can leave the bracket, and bounding a safeguarded variant would require an iteration cap.
+With both boundary velocities at rest the duration is exactly proportional to the reciprocal of the scale, so the scale is the ratio of the current duration to the requested one and a single rebuild settles it. That ratio rounds, so where the rebuild falls a unit or two in the last place short of the request, the scale is stepped one unit toward zero until the realized duration is at least the request; on both paths a rescale realizes at least the duration asked for. With a nonzero boundary velocity that proportionality fails, and the scale is found by halving a bracket that runs from the scale at which the commanded boundary velocities themselves reach the scaled velocity limit up to the profile's own scale. Termination is bracket exhaustion, when the midpoint falls on an endpoint: no tolerance and no iteration cap. The worst case is derived rather than chosen. Halving an interval whose endpoints share a binary exponent reaches the spacing of the representable values after one step more than the significand width, which is 25 evaluations at single precision and 54 at double precision; a bracket spanning several exponents costs one further step per exponent spanned. A derivative step is not used: the duration carries real kinks where the segment shape flips, so a Newton step can leave the bracket, and bounding a safeguarded variant would require an iteration cap.
 
-A request equal to the current duration succeeds and changes nothing, before any rejection is tested; that is the path the slowest axis of a synchronized set always takes. Otherwise, checked in order:
+A request equal to the current duration succeeds and changes nothing, before any rejection is tested; that is the path the slowest axis of a synchronized set always takes. A standstill is held for any longer request as a cruise at zero velocity, so its position, velocity and acceleration stay exact. Otherwise, checked in order:
 
 | Condition | Error |
 |-----------|-------|
 | NaN, infinite, or non-positive `T_new` | `trajectory_error::non_positive_duration` |
 | a duration below the current one | `trajectory_error::duration_shorter_than_current` |
-| a profile of zero duration, the standstill | `trajectory_error::unreachable_duration` |
+| a rest-to-rest rescale whose stepped scale still falls short of the request | `trajectory_error::unrepresentable_duration` |
 | a duration no admissible scale realizes, including a scaled command that `create` refuses for any reason | `trajectory_error::unreachable_duration` |
 
-With a nonzero boundary velocity the reachable durations are bounded, because the boundary velocities stay fixed while the velocity limit falls: the limit cannot drop below the speed the caller commanded the axis to enter or leave with.
+With a nonzero boundary velocity the reachable durations are bounded, because the boundary velocities stay fixed while the velocity limit falls: the limit cannot drop below the speed the caller commanded the axis to enter or leave with, so the scale stays above `max(abs(v0), abs(v1)) / v_max`. The family has no cruise below the boundary velocities, which the trapezoid's valley shape provides, so the bound is reached quickly: B&M Example 3.9 (`v0 = 1`, `v_max = 5`) stretches to three times its duration and is refused at ten. A synchronized set whose slowest axis is much slower than a double-S axis entering or leaving in motion can therefore be refused as a whole.
 
 `can_rescale_to()` runs the identical solve and discards the result. No closed-form reachability predicate exists for this family, so replaying the same deterministic computation is what makes the check and the commit agree, and it is what lets [`synchronize()`](synchronize.md) check every axis before it commits any of them.
 
@@ -179,9 +179,9 @@ int main()
 
 The library computes no velocity at a via point. [`piecewise_trajectory`](piecewise-trajectory.md) places segments one after another in time and does not choose the velocity at which one segment ends and the next begins. A caller that composes point-to-point profiles through via points computes each join velocity itself and passes it as `v1` of one segment and `v0` of the next, and a join velocity meant to land on `v_max` that rounds above it meets the refusal above. Point-to-point composition with via points is not a supported workflow.
 
-### A zero displacement is realized only from rest to rest
+### A zero displacement is realized only at rest or between opposite equal velocities
 
-With `q0 == q1`, `create` builds the standstill when both boundary velocities are zero and refuses every other command as `unreachable_boundary_velocity`, as Realizability above states. Unlike `trapezoidal_trajectory`, it builds no zero-displacement reversal.
+With `q0 == q1`, `create` builds the standstill when both boundary velocities are zero and the single ramp when `v1 = -v0`, and refuses every other command as `unreachable_boundary_velocity`, as Realizability above states. Unlike `trapezoidal_trajectory`, it builds no zero-displacement reversal that leaves and returns.
 
 ## See Also
 

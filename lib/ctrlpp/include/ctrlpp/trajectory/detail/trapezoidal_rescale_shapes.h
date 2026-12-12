@@ -89,6 +89,32 @@ protected:
         return ramp_resolved && dT > boundary_floor;
     }
 
+    // An increment within fifteen roundings of the current duration, the floor every duration difference the solve
+    // forms is resolved against, is no change the solve can locate, so the profile is kept as it stands.
+    bool meets_current(Scalar T_new) const
+    {
+        constexpr std::int32_t duration_rounding_ops = 15;
+        return T_new - this->m_duration <= Scalar{duration_rounding_ops} * std::numeric_limits<Scalar>::epsilon() * this->m_duration;
+    }
+
+    bool is_standstill() const { return this->m_q0 == this->m_q1 && this->m_v0 == Scalar{0} && this->m_v1 == Scalar{0}; }
+
+    // A standstill holds its position for any duration, as a cruise at zero velocity. Built field by field: a third
+    // use of current_state takes it out of line at -Os, which more than doubles the double retiming's stack frame.
+    trapezoidal_rescaled_state<Scalar> held_state(Scalar T_new) const
+    {
+        trapezoidal_rescaled_state<Scalar> held;
+        held.v_v = this->m_v_v;
+        held.a_a = this->m_a_a;
+        held.a_d = this->m_a_d;
+        held.accel_duration = this->m_accel_duration;
+        held.cruise_duration = T_new;
+        held.decel_duration = this->m_decel_duration;
+        held.duration = T_new;
+        held.triangular = false;
+        return held;
+    }
+
     bool peak_below_boundary(Scalar h, Scalar a, Scalar v_sum_sq, Scalar v_hi) const
     {
         auto const v_tri = std::sqrt(a * h + v_sum_sq / Scalar{2});
@@ -136,13 +162,11 @@ protected:
             return ctrlpp::unexpected(trajectory_error::unreachable_duration);
         }
         auto const disc = B * B - Scalar{4} * C;
-        if(!std::isfinite(disc))
+        // The plateau spans every duration from the current one to the shape boundary, so a negative
+        // discriminant is rounding, as a non-finite one is.
+        if(!std::isfinite(disc) || !(disc >= Scalar{0}))
         {
             return ctrlpp::unexpected(trajectory_error::unrepresentable_duration);
-        }
-        if(!(disc >= Scalar{0}))
-        {
-            return ctrlpp::unexpected(trajectory_error::unreachable_duration);
         }
         return v_hi + Scalar{2} * C / (B + std::sqrt(disc));
     }

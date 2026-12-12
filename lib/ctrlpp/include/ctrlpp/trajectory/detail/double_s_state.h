@@ -87,15 +87,15 @@ protected:
         return {};
     }
 
-    // No profile sweeps less than the fastest transition between the boundary velocities, and a zero
-    // displacement is the standstill alone.
+    // No profile sweeps less than the fastest transition between the boundary velocities. A zero displacement
+    // admits the standstill and opposite equal velocities, whose direct transition sweeps exactly zero.
     template <typename Config>
     static bool is_reachable(Config const& cfg)
     {
         auto const h_signed = cfg.q1 - cfg.q0;
         if(h_signed == Scalar{0})
         {
-            return cfg.v0 == Scalar{0} && cfg.v1 == Scalar{0};
+            return cfg.v0 == -cfg.v1;
         }
         auto const sigma = (h_signed > Scalar{0}) ? Scalar{1} : Scalar{-1};
         auto const pv0 = sigma * cfg.v0;

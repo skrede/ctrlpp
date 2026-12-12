@@ -25,6 +25,7 @@ template <ctrlpp_floating_scalar Scalar>
 class double_s_trajectory : private detail::double_s_rescale<Scalar>
 {
     using base = detail::double_s_rescale<Scalar>;
+    friend base;
 
     struct unchecked_t
     {

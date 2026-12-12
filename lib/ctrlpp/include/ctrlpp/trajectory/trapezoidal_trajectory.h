@@ -109,7 +109,9 @@ public:
     // @cite biagiotti2008 -- Sec. 3.2.5, p.69
     bool is_triangular() const { return this->m_triangular; }
 
-    Scalar peak_velocity() const { return this->m_sigma * this->m_v_v; }
+    Scalar peak_velocity() const { return this->m_sigma * this->peak_frame_velocity(); }
+
+    Scalar cruise_velocity() const { return this->m_sigma * this->m_v_v; }
 
     std::array<Scalar, 3> phase_durations() const { return {this->m_accel_duration, this->m_cruise_duration, this->m_decel_duration}; }
 

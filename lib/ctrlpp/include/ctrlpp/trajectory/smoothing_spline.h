@@ -1,7 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_TRAJECTORY_SMOOTHING_SPLINE_H
 #define HPP_GUARD_CTRLPP_TRAJECTORY_SMOOTHING_SPLINE_H
 
-// Cubic smoothing spline: (R + lambda Q^T Q) d = Q^T q, with lambda = 2 (1 - mu) / (3 mu), is solved for the second
+// Cubic smoothing spline: (R + lambda Q^T Q) d = Q^T q, with lambda = (1 - mu) / mu, is solved for the second
 // derivatives at the interior knots, d_0 = d_n = 0, and the coefficients follow from the smoothed positions q - lambda Q d.
 // @cite biagiotti2008 -- Biagiotti & Melchiorri, "Trajectory Planning for
 // Automatic Machines and Robots", 2008, Sec. 4.4.5

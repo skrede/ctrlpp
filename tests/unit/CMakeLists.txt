@@ -117,6 +117,7 @@ target_include_directories(online_planner_3rd_retarget_test PRIVATE "${CMAKE_CUR
 make_test(bspline_trajectory_test)
 make_test(smoothing_spline_test)
 make_test(synchronize_test)
+make_test(trajectory_published_examples_test)
 make_test(mrac_core_test)
 make_test(mrac_robustification_test)
 make_test(mrac_mimo_test)

@@ -30,14 +30,14 @@ template <typename Scalar>
 std::array<Scalar, 3> septic_path_peak_derivatives();
 ```
 
-Returns the peak magnitudes `{dq_max, ddq_max, dddq_max}` = `{35/16, 7.5132, 52.5}` over `[0, 1]`, the argument `compute_min_duration` takes. `ddq_max` is the literal `7.5132`, the peak rounded to five significant figures; its exact value has no simple closed form.
+Returns the peak magnitudes `{dq_max, ddq_max, dddq_max}` = `{35/16, 84 sqrt(5) / 25, 52.5}` over `[0, 1]`, the argument `compute_min_duration` takes. The jerk factors as `840 tau (1 - tau) (1 - 5 tau + 5 tau^2)`, so the acceleration peaks where `tau = (5 - sqrt(5)) / 10` and equals `84 sqrt(5) / 25 = 7.5131884...` there; B&M print it rounded, as `7.5132`, which is 1.5e-6 high.
 
 ## Peak Derivatives
 
 | Derivative | Value | Description |
 |------------|-------|-------------|
 | dq_max | 2.1875 | Peak normalized velocity (35/16) |
-| ddq_max | 7.5132 | Peak normalized acceleration (rounded literal) |
+| ddq_max | 7.5131884 | Peak normalized acceleration (84 sqrt(5) / 25) |
 | dddq_max | 52.5 | Peak normalized jerk |
 
 ## Usage Example

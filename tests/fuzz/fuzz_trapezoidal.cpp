@@ -465,8 +465,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     constexpr double duration_rounding_ops =
         static_cast<double>(ctrlpp::test::trapezoidal_duration_rounding_ops) + request_rounding_ops;
     const double sigma = (h_signed >= 0.0) ? 1.0 : -1.0;
-    const auto conditioning = ctrlpp::test::trapezoidal_solve_conditioning(
-        sigma * retimed.peak_velocity(), a_eff, abs_h, sigma * v0, sigma * v1, T_new);
+    const auto conditioning = ctrlpp::test::trapezoidal_solve_conditioning(sigma * retimed.cruise_velocity(), a_eff, abs_h, sigma * v0, sigma * v1, T_new);
 
     // An amplification with no finite value is a FINDING, never a skipped check.
     // Every quantity the model divides by is one the solve floored before it

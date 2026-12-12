@@ -88,7 +88,10 @@ Rejections, checked in order:
 | A NaN or infinite time or position | `spline_error::non_finite_input` |
 | `times` not strictly increasing | `spline_error::non_increasing_times` |
 | A span `times[i + 1] - times[i]` overflows `Scalar` | `spline_error::unrepresentable_spline` |
+| The collocation matrix is numerically rank deficient, as nearly coincident times leave it | `spline_error::unrepresentable_spline` |
 | A solved control point leaves the representable range of `Scalar` | `spline_error::unrepresentable_spline` |
+
+The rank is the pivoted QR's own, at Eigen's default threshold. A rank-deficient system has no interpolant the solve can return: the least-squares spline it would hand back misses its waypoints, and for `times = {0, 1, 1 + 4e-16, 2, 3, 4}` with a 4-unit step between the second and third waypoints the cubic misses the third by 0.25. Times close enough to keep the rank still cost accuracy: the control points grow as the gap closes, and the spline meets each waypoint only to within rounding at the scale of its largest control point. On the same data the cubic meets its waypoints to 4e-13 at a gap of 1e-3, 2e-7 at 1e-9 and 5e-4 at 1e-12. At a gap of 1e-14 the system is still full rank and the call succeeds, yet the cubic misses its waypoints by 5.1e-2: the rank check refuses only what the solve cannot represent, and a caller with waypoints this close checks the spline against them.
 
 The solved control points are checked directly because finite waypoints can still drive the solve out of range: a single waypoint of `1e308` among unit-scale neighbors yields infinite control points.
 

@@ -24,10 +24,13 @@ using smoothing_matrix = Eigen::Matrix<Scalar, Eigen::Dynamic, Eigen::Dynamic>;
 template <typename Scalar>
 using smoothing_vector = Eigen::Matrix<Scalar, Eigen::Dynamic, 1>;
 
+// The criterion mu sum (q_k - s(t_k))^2 + (1 - mu) integral s''^2, divided by mu, weighs the integral by (1 - mu) / mu.
+// @cite biagiotti2008 -- Sec. 4.4.5, eq. (4.29)-(4.35), p.181-182; its lambda = (1 - mu) / (6 mu) multiplies A = 6 R
+// @cite deboor2001 -- Ch. XIV, Eqs. (1)-(10), pp. 207-210
 template <typename Scalar>
 inline Scalar smoothing_weight(Scalar mu)
 {
-    return Scalar{2} * (Scalar{1} - mu) / (Scalar{3} * mu);
+    return (Scalar{1} - mu) / mu;
 }
 
 // R is diagonally dominant and Q^T Q a Gram matrix, so neither exceeds its largest diagonal entry; Q^T Q's diagonal at

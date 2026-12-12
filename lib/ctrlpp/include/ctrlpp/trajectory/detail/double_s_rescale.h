@@ -8,6 +8,7 @@
 #include "ctrlpp/expected.h"
 
 #include <cmath>
+#include <cstdint>
 #include <algorithm>
 
 namespace ctrlpp::detail
@@ -41,16 +42,42 @@ protected:
         {
             return ctrlpp::unexpected(trajectory_error::duration_shorter_than_current);
         }
-        if(!(this->m_duration > Scalar{0}))
+        auto const at_rest = this->m_v0 == Scalar{0} && this->m_v1 == Scalar{0};
+        if(at_rest && this->m_q0 == this->m_q1)
         {
-            return ctrlpp::unexpected(trajectory_error::unreachable_duration);
+            return held(self, T_new);
         }
         auto const cfg = command<typename Profile::config>();
-        if(this->m_v0 == Scalar{0} && this->m_v1 == Scalar{0})
+        return at_rest ? rest_scaled<Profile>(cfg, this->m_duration / T_new, T_new) : bisect_rescale<Profile>(cfg, T_new);
+    }
+
+    // A standstill holds its position for any duration, as a cruise at zero velocity.
+    template <typename Profile>
+    static Profile held(Profile const& self, Scalar T_new)
+    {
+        auto hold = self;
+        hold.m_cruise_duration = T_new;
+        hold.m_duration = T_new;
+        return hold;
+    }
+
+    // The quotient that forms the scale rounds, so the rebuilt duration can fall a few units in the last place
+    // short of the request; each step of the scale one unit toward zero lengthens it by about one.
+    template <typename Profile>
+    static ctrlpp::expected<Profile, trajectory_error> rest_scaled(typename Profile::config const& cfg, Scalar lambda, Scalar T_new)
+    {
+        constexpr std::int32_t max_steps = 8;
+        auto rebuilt = rebuild_scaled<Profile>(cfg, lambda);
+        for(std::int32_t step = 0; step < max_steps && rebuilt.has_value() && rebuilt->duration() < T_new; ++step)
         {
-            return rebuild_scaled<Profile>(cfg, this->m_duration / T_new);
+            lambda = std::nextafter(lambda, Scalar{0});
+            rebuilt = rebuild_scaled<Profile>(cfg, lambda);
         }
-        return bisect_rescale<Profile>(cfg, T_new);
+        if(rebuilt.has_value() && !(rebuilt->duration() >= T_new))
+        {
+            rebuilt = ctrlpp::unexpected(trajectory_error::unrepresentable_duration);
+        }
+        return rebuilt;
     }
 
     template <typename Config>

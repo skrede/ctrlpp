@@ -176,17 +176,12 @@ ctrlpp::expected<bspline_trajectory<Scalar, Degree>, spline_error> make_bspline_
         return ctrlpp::unexpected(valid.error());
 
     auto knots = detail::averaged_knots<Degree>(times);
-    auto const N = detail::collocation_matrix<Degree>(times, knots);
-
-    Eigen::Matrix<Scalar, Eigen::Dynamic, 1> const rhs = Eigen::Map<Eigen::Matrix<Scalar, Eigen::Dynamic, 1> const>(positions.data(), N.rows());
-    Eigen::Matrix<Scalar, Eigen::Dynamic, 1> ctrl = N.colPivHouseholderQr().solve(rhs);
-
-    std::vector<Scalar> control_points(ctrl.data(), ctrl.data() + ctrl.size());
-    if(!detail::all_finite(control_points))
-        return ctrlpp::unexpected(spline_error::unrepresentable_spline);
+    auto control_points = detail::interpolating_control_points<Degree>(times, positions, knots);
+    if(!control_points.has_value())
+        return ctrlpp::unexpected(control_points.error());
 
     return bspline_trajectory<Scalar, Degree>::create({
-            .control_points = std::move(control_points),
+            .control_points = std::move(*control_points),
             .knot_vector = std::move(knots),
     });
 }

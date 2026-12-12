@@ -1397,3 +1397,17 @@ TEMPLATE_TEST_CASE("OnlinePlanner3rd: a rest-to-rest peak next to the cruise bou
         }
     }
 }
+
+TEST_CASE("OnlinePlanner3rd: reset takes the clock's current time as its reference", "[trajectory][online_planner_3rd]")
+{
+    // A clock that does not start at zero: without the time reference, the first sample after the update would
+    // be read a thousand seconds into the move and land on the target.
+    auto planner = make_planner<double>({.v_max = 5.0, .a_max = 10.0, .j_max = 50.0});
+    planner.reset(0.0, 1000.0);
+    REQUIRE(planner.update(1.0).has_value());
+
+    auto const early = planner.sample(1000.01);
+    CHECK_THAT(early.position[0], WithinAbs(50.0 * 0.01 * 0.01 * 0.01 / 6.0, 1e-12));
+    CHECK_FALSE(planner.is_settled());
+    CHECK_THAT(planner.sample(1010.0).position[0], WithinAbs(1.0, 1e-12));
+}

@@ -866,7 +866,7 @@ void sweep_trapezoidal_scaling(sweep_config const& cfg, shape_census& census)
         double const h_signed =
             static_cast<double>(tcfg.q1) - static_cast<double>(tcfg.q0);
         Scalar const sigma = (h_signed >= 0.0) ? Scalar{1} : Scalar{-1};
-        Scalar const v_cruise = sigma * profile.peak_velocity();
+        Scalar const v_cruise = sigma * profile.cruise_velocity();
         Scalar const pv0 = sigma * tcfg.v0;
         Scalar const pv1 = sigma * tcfg.v1;
         Scalar const abs_h = std::abs(tcfg.q1 - tcfg.q0);
@@ -1123,6 +1123,7 @@ void sweep_branch_scaling(branch_case const& drawn, branch_tally& tally)
     CAPTURE(drawn.a_max, drawn.h, drawn.v0, drawn.v1, drawn.T_target,
             static_cast<double>(profile.duration()));
 
+    auto const built_phases = profile.phase_durations();
     auto const rescaled = profile.rescale_to(target);
     if(!rescaled.has_value())
     {
@@ -1133,6 +1134,14 @@ void sweep_branch_scaling(branch_case const& drawn, branch_tally& tally)
                  || rescaled.error() == trajectory_error::unrepresentable_duration));
         return;
     }
+    // A request within fifteen roundings of the duration keeps the profile as
+    // built, which need not have a ramp to observe.
+    auto const eps = std::numeric_limits<Scalar>::epsilon();
+    if(target - built.value().duration() <= Scalar{15} * eps * built.value().duration())
+    {
+        REQUIRE(profile.phase_durations() == built_phases);
+        return;
+    }
 
     // These families deliberately sit close to the boundary-velocity
     // feasibility floor. The kinematic envelope therefore comes from the
@@ -1141,7 +1150,7 @@ void sweep_branch_scaling(branch_case const& drawn, branch_tally& tally)
     // and the acceleration observed inside both ramps.
     Scalar const a_eff = check_trapezoidal_acceleration_contract(
         profile, tcfg.q1 - tcfg.q0, tcfg.v0, tcfg.v1, tcfg.a_max);
-    Scalar const v_cruise = profile.peak_velocity();
+    Scalar const v_cruise = profile.cruise_velocity();
     record_shape(tally.census, v_cruise, a_eff, static_cast<Scalar>(drawn.h), tcfg.v0, tcfg.v1,
                  target);
 
@@ -1512,7 +1521,7 @@ TEST_CASE("a retimed trapezoidal profile takes each of its three shapes", "[traj
         CAPTURE(expected.target, profile.duration());
         REQUIRE(profile.rescale_to(expected.target).has_value());
 
-        double const v_cruise = profile.peak_velocity();
+        double const v_cruise = profile.cruise_velocity();
         CAPTURE(v_cruise);
         REQUIRE(classify_cruise_shape(v_cruise, cfg.v0, cfg.v1) == expected.shape);
 
@@ -1644,8 +1653,7 @@ TEST_CASE("trapezoidal retiming rejects a duration past its own reachable maximu
     REQUIRE(accepted.rescale_to(inside).has_value());
     double const a_eff = check_trapezoidal_acceleration_contract(
         accepted, h, cfg.v0, cfg.v1, cfg.a_max);
-    auto const conditioning = ctrlpp::test::trapezoidal_solve_conditioning(
-        accepted.peak_velocity(), a_eff, h, cfg.v0, cfg.v1, inside);
+    auto const conditioning = ctrlpp::test::trapezoidal_solve_conditioning(accepted.cruise_velocity(), a_eff, h, cfg.v0, cfg.v1, inside);
     check_time_scaling_contract(accepted, h, {.v_max = cfg.v_max, .a_max = a_eff, .j_max = 0.0},
                                 cfg.v0, cfg.v1, inside, duration_ops_trapezoidal, conditioning);
 }
@@ -1683,27 +1691,33 @@ TEST_CASE("double-S retiming rejects a duration past its velocity-scale lower bo
     REQUIRE(profile.duration() == T_current);
 }
 
-TEST_CASE("retiming rejects a profile with nothing to traverse", "[trajectory][anchor]")
+TEST_CASE("retiming holds a profile with nothing to traverse", "[trajectory][anchor]")
 {
+    // A standstill lasts any duration, so both families hold it for the request
+    // and keep its position, velocity and acceleration exact throughout.
+    auto const check_held = [](auto& profile)
+    {
+        REQUIRE(profile.duration() == 0.0);
+        REQUIRE(profile.rescale_to(1.0).has_value());
+        REQUIRE(profile.duration() == 1.0);
+        for(int i = 0; i <= 8; ++i)
+        {
+            auto const pt = profile.evaluate(0.125 * static_cast<double>(i));
+            REQUIRE(pt.position(0) == 2.0);
+            REQUIRE(pt.velocity(0) == 0.0);
+            REQUIRE(pt.acceleration(0) == 0.0);
+        }
+    };
+
     auto trapezoidal_built =
         trapezoidal_trajectory<double>::create({.q0 = 2.0, .q1 = 2.0, .v_max = 5.0, .a_max = 10.0});
     REQUIRE(trapezoidal_built.has_value());
-    auto trapezoidal = trapezoidal_built.value();
-    REQUIRE(trapezoidal.duration() == 0.0);
-    auto const trapezoidal_result = trapezoidal.rescale_to(1.0);
-    REQUIRE(!trapezoidal_result.has_value());
-    REQUIRE(trapezoidal_result.error() == trajectory_error::unreachable_duration);
-    REQUIRE(trapezoidal.duration() == 0.0);
+    check_held(trapezoidal_built.value());
 
     auto double_s_built = double_s_trajectory<double>::create(
         {.q0 = 2.0, .q1 = 2.0, .v_max = 5.0, .a_max = 10.0, .j_max = 100.0});
     REQUIRE(double_s_built.has_value());
-    auto double_s = double_s_built.value();
-    REQUIRE(double_s.duration() == 0.0);
-    auto const double_s_result = double_s.rescale_to(1.0);
-    REQUIRE(!double_s_result.has_value());
-    REQUIRE(double_s_result.error() == trajectory_error::unreachable_duration);
-    REQUIRE(double_s.duration() == 0.0);
+    check_held(double_s_built.value());
 }
 
 TEST_CASE("trapezoidal retiming rejects a recorded valley request outside its reachable window",
@@ -1769,7 +1783,7 @@ TEST_CASE("trapezoidal retiming realizes a recorded equal-boundary valley reques
     REQUIRE(profile.rescale_to(target).has_value());
 
     // The solve is on the valley branch, below both boundary velocities.
-    double const v_cruise = profile.peak_velocity();
+    double const v_cruise = profile.cruise_velocity();
     CAPTURE(v_cruise);
     REQUIRE(v_cruise < std::min(0.999999999999982, 0.999999999999982));
 
