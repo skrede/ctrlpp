@@ -52,17 +52,7 @@ public:
         for(auto& s : m_sections)
         {
             s.reset(value);
-            auto const& c = s.coefficients();
-            auto const denom = Scalar{1} + c.a1 + c.a2;
-            auto const denom_scale = Scalar{1} + std::abs(c.a1) + std::abs(c.a2);
-            if(std::abs(denom) < detail::biquad_singular_tol(denom_scale))
-            {
-                value = Scalar{0};
-            }
-            else
-            {
-                value *= (c.b0 + c.b1 + c.b2) / denom;
-            }
+            value *= detail::stored_dc_gain(s.coefficients()).value_or(Scalar{0});
         }
     }
 
@@ -117,9 +107,24 @@ void normalize_chebyshev1_dc(std::array<biquad<Scalar>, N>& sections, Scalar eps
     if(std::abs(dc_gain) > biquad_singular_tol(target_dc, Scalar{2} * Scalar{N}))
     {
         auto const correction = target_dc / dc_gain;
-        auto const old = sections[0].coefficients();
-        sections[0] = biquad{biquad_coeffs<Scalar>{old.b0 * correction, old.b1 * correction, old.b2 * correction, old.a1, old.a2}};
+        auto const old = sections[N - 1].coefficients();
+        sections[N - 1] = biquad{biquad_coeffs<Scalar>{old.b0 * correction, old.b1 * correction, old.b2 * correction, old.a1, old.a2}};
     }
+}
+
+// 10^(ripple_db / 10) - 1 through expm1, so a small ripple does not cancel against the 1. A ripple whose factor
+// overflows would leave undamped poles and a zero passband gain.
+template <typename Scalar>
+expected<Scalar, dsp_error> chebyshev1_ripple_factor(Scalar ripple_db)
+{
+    if(!std::isfinite(ripple_db))
+        return unexpected(dsp_error::non_finite_input);
+    if(ripple_db <= Scalar{0})
+        return unexpected(dsp_error::non_positive_ripple);
+    auto const eps = std::sqrt(std::expm1(std::numbers::ln10_v<Scalar> * ripple_db / Scalar{10}));
+    if(!std::isfinite(eps))
+        return unexpected(dsp_error::non_finite_input);
+    return eps;
 }
 
 template <typename Scalar, std::size_t N>
@@ -141,27 +146,25 @@ template <std::size_t Order, typename Scalar>
 expected<cascaded_biquad<Scalar, Order / 2>, dsp_error> make_chebyshev1(
         Scalar cutoff_hz, Scalar sample_hz, Scalar ripple_db, Scalar resolution_factor = detail::second_order_resolution_count<Scalar>())
 {
-    if(!std::isfinite(ripple_db))
-        return unexpected(dsp_error::non_finite_input);
-    if(ripple_db <= Scalar{0})
-        return unexpected(dsp_error::non_positive_ripple);
+    auto const eps = detail::chebyshev1_ripple_factor(ripple_db);
+    if(!eps.has_value())
+        return unexpected(eps.error());
     auto const omega = detail::validated_prewarp(cutoff_hz, sample_hz, resolution_factor);
     if(!omega.has_value())
         return unexpected(omega.error());
+    auto const v = std::asinh(Scalar{1} / *eps) / static_cast<Scalar>(Order);
 
-    // 10^(ripple_db / 10) - 1 through expm1, so a small ripple does not cancel against the 1.
-    auto const eps = std::sqrt(std::expm1(std::numbers::ln10_v<Scalar> * ripple_db / Scalar{10}));
-    auto const v = std::asinh(Scalar{1} / eps) / static_cast<Scalar>(Order);
-
+    // Pole pair k = 0 lies nearest the imaginary axis, so filling from the back runs the cascade from the lowest Q to
+    // the highest, as make_butterworth does.
     std::array<biquad<Scalar>, Order / 2> sections{};
     for(std::size_t k = 0; k < Order / 2; ++k)
     {
         auto const section = detail::chebyshev1_section<Scalar, Order>(k, std::sinh(v), std::cosh(v), *omega, resolution_factor);
         if(!section.has_value())
             return unexpected(section.error());
-        sections[k] = biquad{*section};
+        sections[Order / 2 - 1 - k] = biquad{*section};
     }
-    detail::normalize_chebyshev1_dc(sections, eps);
+    detail::normalize_chebyshev1_dc(sections, *eps);
     if(!detail::sections_all_finite(sections))
         return unexpected(dsp_error::non_finite_input);
     return cascaded_biquad<Scalar, Order / 2>{sections};

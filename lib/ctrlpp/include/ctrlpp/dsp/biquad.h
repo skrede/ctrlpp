@@ -51,15 +51,13 @@ public:
 
     void reset(Scalar value)
     {
-        auto const denom = Scalar{1} + m_c.a1 + m_c.a2;
-        auto const denom_scale = Scalar{1} + std::abs(m_c.a1) + std::abs(m_c.a2);
-        if(std::abs(denom) < detail::biquad_singular_tol(denom_scale))
+        auto const dc_gain = detail::stored_dc_gain(m_c);
+        if(!dc_gain.has_value())
         {
             m_w.fill(Scalar{0});
             return;
         }
-        auto const dc_gain = (m_c.b0 + m_c.b1 + m_c.b2) / denom;
-        auto const y_ss = value * dc_gain;
+        auto const y_ss = value * *dc_gain;
         m_w[0] = value * (m_c.b1 + m_c.b2) - y_ss * (m_c.a1 + m_c.a2);
         m_w[1] = value * m_c.b2 - y_ss * m_c.a2;
     }

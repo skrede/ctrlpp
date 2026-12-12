@@ -67,6 +67,8 @@ With `N` the sample count and `i` the block-row count actually used (`block_rows
 
 After the projection, the identification is refused with `sysid_error::model_not_identified` when the singular value decomposition of the projection fails (a finite record whose LQ factor overflows, at entries around `1e154` and up, makes the projection non-finite), when the condition number is not finite (the `NX`-th singular value is zero, as for an all-zero record, or so small against the leading one that the ratio overflows), or when the observability matrix, an extracted system matrix or the estimated initial state is non-finite. No partially identified or zeroed model is returned.
 
+The joint regression for `B`, `D` and `initial_state` must have full column rank, `NX * NU + NY * NU + NX`, and a record whose input does not excite every column is refused with `sysid_error::model_not_identified` rather than answered with one of its infinitely many exact fits. A step, a single sinusoid or a ramp on a two-state plant are refused: each fits the record exactly with many different `D` and `initial_state`. The rank is decided on unit-norm columns at the threshold `n4sid` uses, `10 * eps * N` in double and `2 * eps * N` in float. Unlike `n4sid`, `moesp` does not test the input's persistent excitation directly, so a poorly exciting input on a slow plant, whose regression's rounding level grows with its slowest time constant, can still pass.
+
 `moesp` and [n4sid](n4sid.md#refusals) treat a short record differently when `block_rows` is zero. The `moesp` default can fall below what the order needs, and such a record reports `block_rows_below_order`; the `n4sid` defaults keep a floor and report `too_few_samples`.
 
 ## Singular Value Helper

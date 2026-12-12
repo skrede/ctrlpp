@@ -300,10 +300,13 @@ enumeration rather than three identical copies, because the three configuration
 aggregates declare the same four fields and feed them into the same recursion.
 `rls` carries its own `rls_error`: `non_positive_forgetting_factor` for a
 forgetting factor that is not finite or not above zero,
-`forgetting_factor_above_unity`, `non_finite_initial_covariance` and
+`forgetting_factor_above_unity`, `non_finite_initial_covariance`,
+`asymmetric_initial_covariance`, `indefinite_initial_covariance` and
 `non_positive_covariance_bound` for a covariance bound that is not finite or not
-above zero. It checks `P0` for finiteness only, not for symmetry or
-definiteness.
+above zero. It checks `P0` for finiteness, then for symmetry with the drift
+bound below, storing an asymmetry within it symmetrized, then for definiteness
+within one rounding per entry, the test the Riccati solvers apply to their
+solutions.
 
 **Every filter that takes a `Q`, `R` or `P0` refuses one that is non-finite,
 structurally asymmetric or indefinite.** A matrix with an eigenvalue below

@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <cstdint>
 #include <random>
 #include <vector>
 
@@ -338,6 +339,36 @@ TEST_CASE("MOESP refuses a finite record whose LQ factor overflows before the SV
     auto const model = ctrlpp::moesp<3, 2, 2>(Y, U_large, 10);
     REQUIRE_FALSE(model.has_value());
     CHECK(model.error() == ctrlpp::sysid_error::model_not_identified);
+}
+
+TEST_CASE("MOESP refuses an input that cannot determine B, D and x0 together", "[moesp][refusal]")
+{
+    // A step, a single sinusoid and a ramp each excite fewer directions than the five unknowns of B, D and x0 of a
+    // two-state plant, so the regression is rank deficient and any one of its exact fits would be returned as a
+    // perfect model. The same plant under a white input is identified, which the cases above pin.
+    Eigen::Matrix2d A;
+    A << 0.8, 0.1, -0.2, 0.9;
+    Eigen::Vector2d const B(0.3, 0.7);
+    Eigen::RowVector2d const C(1.0, 0.5);
+    constexpr Eigen::Index N = 400;
+
+    for(std::int32_t kind = 0; kind < 3; ++kind)
+    {
+        CAPTURE(kind);
+        Eigen::Matrix<double, 1, Eigen::Dynamic> Y(1, N);
+        Eigen::Matrix<double, 1, Eigen::Dynamic> U(1, N);
+        Eigen::Vector2d x = Eigen::Vector2d::Zero();
+        for(Eigen::Index t = 0; t < N; ++t)
+        {
+            double const time = static_cast<double>(t);
+            U(0, t) = kind == 0 ? 1.0 : kind == 1 ? std::sin(0.3 * time) : time;
+            Y(0, t) = (C * x)(0);
+            x = A * x + B * U(0, t);
+        }
+        auto const model = ctrlpp::moesp<2>(Y, U, 10);
+        REQUIRE_FALSE(model.has_value());
+        CHECK(model.error() == ctrlpp::sysid_error::model_not_identified);
+    }
 }
 
 TEST_CASE("MOESP recovers a noise-free three-state, two-input, two-output system", "[moesp][mimo]")

@@ -77,8 +77,12 @@ heading or beside the claim it qualifies, and this page links every one of them,
 - [n4sid: an input far smaller than the output returns a wrong model](api/sysid/n4sid.md#scaling-the-record) -- an input below about `1e-13` of the output in double, or `1e-4` in float, is accepted with relative Markov parameter errors from `0.012` to `0.33`; scale the record to an order of one.
 - [n4sid: float narrows the usable scale range](api/sysid/n4sid.md#scaling-the-record) -- on a noise-free test record, float was accurate for `U` and `Y` scaled together from `1e-8` to `1e10.25`, against `1e-25.5` to `1e27.75` in double, and for `U` alone from `1e-4` to `1e5`.
 - [moesp: a short record without `block_rows` reports `block_rows_below_order`](api/sysid/moesp.md#refusals) -- the default can fall below what the order needs; `n4sid` keeps a floor and reports `too_few_samples`.
+- [moesp: the input's excitation is judged only through the rank of the `B`, `D` and `x0` regression](api/sysid/moesp.md#refusals) -- a step, a single sinusoid or a ramp is refused, but there is no direct persistent-excitation test as in `n4sid`, so a poorly exciting input on a slow plant can pass.
 
 ## Model utilities
+
+- [conversion: ss2tf returns structural zeros as rounding noise and loses digits on spread poles](api/model/conversion.md#ss2tf) -- a strictly proper system's zero numerator coefficients come back at `1e-15` to `1e-12`, and poles over nine decades cost about six digits in the trailing denominator coefficients.
+- [discretize: no parameter is checked](api/model/discretize.md#no-parameter-is-checked) -- a non-positive or NaN `dt`, a prewarp `w_c` outside `0 < w_c * dt < pi` and a singular bilinear or backward-Euler resolvent all return a model, not a refusal.
 
 - [analysis: a false answer means not shown to hold](api/model/analysis.md#a-false-answer-means-not-shown-to-hold) -- a non-finite input or an eigensolver that did not converge also reads as `false`.
 - [analysis: rank is decided within rounding](api/model/analysis.md#rank-is-decided-within-rounding) -- a system rank-deficient within the pivot threshold reads as uncontrollable or unobservable.

@@ -62,6 +62,8 @@ discretize(tustin, const continuous_state_space<Scalar, NX, NU, NY>& sys,
 
 Discretizes using the bilinear (Tustin) transform: `Ad = (I - A*dt/2)^-1 (I + A*dt/2)`, `Bd = (I - A*dt/2)^-1 B*dt`, `Cd = C (I - A*dt/2)^-1`. Includes the biproper feed-through correction `Dd = D + C*Bd/2`, which accounts for the direct coupling the bilinear map introduces between input and output even when the continuous system is strictly proper (`D = 0`).
 
+The realization is input-output exact, but its state is not the sampled continuous state: it is `xi_k = (I - A*dt/2) x_k - (dt/2) B u_k`, which is why `Cd` differs from `C`. A gain or observer designed on `(Ad, Bd)` acts on `xi`, so applied to measured physical states it is in the wrong coordinates, by an error of order `dt`. Recover the physical state as `x_k = (I - A*dt/2)^-1 (xi_k + (dt/2) B u_k)`, or use `zoh` when the states must keep their meaning.
+
 ### discretize (Tustin with frequency prewarping)
 
 ```cpp
@@ -71,7 +73,9 @@ discretize(tustin_prewarp<Scalar> warp,
            const continuous_state_space<Scalar, NX, NU, NY>& sys, Scalar dt);
 ```
 
-Rescales the sample period to `dt_warp = (2/w_c) * tan(w_c*dt/2)` before applying the bilinear map, so the discrete and continuous frequency responses agree exactly at the critical frequency `w_c` (rad/s). Everywhere else the pole mapping trades some accuracy for that exactness at `w_c`.
+Rescales the sample period to `dt_warp = (2/w_c) * tan(w_c*dt/2)` before applying the bilinear map, so the discrete and continuous frequency responses agree exactly at the critical frequency `w_c` (rad/s). Everywhere else the pole mapping trades some accuracy for that exactness at `w_c`. The state is the Tustin state above, at the warped period.
+
+The map is defined for `0 < w_c * dt < pi` (Astrom and Wittenmark, 3rd ed., Eq. (8.8), p. 296), and neither bound is checked: `w_c = 0` returns non-finite matrices, although its limit is plain `tustin`, and `w_c * dt >= pi` carries the tangent past its pole and returns a finite model that is unstable for a stable plant. Pass `w_c` strictly inside that interval. See [No parameter is checked](#no-parameter-is-checked).
 
 ### discretize (forward Euler)
 
@@ -93,7 +97,7 @@ discretize(backward_euler, const continuous_state_space<Scalar, NX, NU, NY>& sys
            Scalar dt);
 ```
 
-Discretizes using the backward Euler approximation: `Ad = (I - A*dt)^-1`, `Bd = (I - A*dt)^-1 B*dt`, `Cd = C (I - A*dt)^-1`, `Dd = D + C (I - A*dt)^-1 B*dt`. First-order accurate and unconditionally stable for a stable continuous system, at the cost of a fixed-size matrix inversion.
+Discretizes using the backward Euler approximation: `Ad = (I - A*dt)^-1`, `Bd = (I - A*dt)^-1 B*dt`, `Cd = C (I - A*dt)^-1`, `Dd = D + C (I - A*dt)^-1 B*dt`. First-order accurate and unconditionally stable for a stable continuous system, at the cost of a fixed-size matrix inversion. As for `tustin`, the state is not the sampled continuous state: it is `xi_k = (I - A*dt) x_k - dt B u_k`, which is why `Cd` differs from `C`.
 
 ## Usage Example
 
@@ -142,6 +146,12 @@ int main()
     }
 }
 ```
+
+## Limitations
+
+### No parameter is checked
+
+Every `discretize` overload returns a `discrete_state_space`, not an `expected`, and none validates its arguments. A negative, zero or NaN `dt` is used as given, the prewarp critical frequency is not held to `0 < w_c * dt < pi`, and the inverses of `I - A*dt/2` and `I - A*dt` are formed without a rank test, so a plant with an eigenvalue at `2 / dt` (Tustin) or `1 / dt` (backward Euler) returns non-finite matrices. Check `dt` and `w_c` before the call and the result's finiteness after it.
 
 ## See Also
 

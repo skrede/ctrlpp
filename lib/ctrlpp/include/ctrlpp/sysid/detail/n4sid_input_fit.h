@@ -1,6 +1,7 @@
 #ifndef HPP_GUARD_CTRLPP_SYSID_DETAIL_N4SID_INPUT_FIT_H
 #define HPP_GUARD_CTRLPP_SYSID_DETAIL_N4SID_INPUT_FIT_H
 
+#include "ctrlpp/sysid/detail/subspace_rank.h"
 #include "ctrlpp/sysid/detail/n4sid_state_fit.h"
 #include "ctrlpp/sysid/detail/subspace_metrics.h"
 
@@ -16,7 +17,6 @@
 #include <cmath>
 #include <limits>
 #include <cstddef>
-#include <type_traits>
 
 namespace ctrlpp::detail
 {
@@ -90,16 +90,6 @@ struct n4sid_input
     Matrix<Scalar, NY, NU> D;
 };
 
-// A pivot ratio of the record's LQ factor has a rounding level that grows with the sample count N: rank-deficient
-// inputs measured up to 0.69 eps N, where a sinusoid's phase is rounded. Float takes a smaller multiple so that a
-// white or PRBS record is still accepted up to about three million samples.
-template <typename Scalar>
-Scalar n4sid_rank_threshold(Eigen::Index samples)
-{
-    Scalar const factor = std::is_same_v<Scalar, float> ? Scalar{2} : Scalar{10};
-    return factor * Eigen::NumTraits<Scalar>::epsilon() * static_cast<Scalar>(samples);
-}
-
 // @cite vanoverscheedemoor1996 -- Definition 5, p. 39 (persistent excitation of order 2i: [U_f; U_p] of full row
 // rank 2mi), assumed by Theorems 11 and 12, pp. 104-106. L is lower triangular, so the rank of [U_f; U_p] is that
 // of the leading 2mi x 2mi block. Its rows are scaled to unit norm, so a channel's scale does not count.
@@ -112,25 +102,8 @@ bool persistently_exciting(const n4sid_blocks<Scalar>& blocks, Eigen::Index samp
     if(!(norms.array() >= std::numeric_limits<Scalar>::min()).all())
         return false;
     Eigen::ColPivHouseholderQR<Eigen::MatrixX<Scalar>> qr((norms.cwiseInverse().asDiagonal() * inputs).transpose());
-    qr.setThreshold(n4sid_rank_threshold<Scalar>(samples));
+    qr.setThreshold(subspace_rank_threshold<Scalar>(samples));
     return qr.rank() == inputs.rows();
-}
-
-// The rank is decided on unit-norm columns, so that a difference in scale between the inputs does not count. The
-// rounding level of this system grows with the plant's slowest time constant as well as with N, so it backs up the
-// input's excitation check rather than replacing it.
-template <typename Scalar>
-expected<Eigen::VectorX<Scalar>, sysid_error> solve_kronecker_system(Eigen::MatrixX<Scalar> system, const Eigen::VectorX<Scalar>& rhs, Eigen::Index samples)
-{
-    Eigen::VectorX<Scalar> const norms = system.colwise().norm().transpose();
-    if(!(norms.array() > Scalar{0}).all())
-        return unexpected(sysid_error::model_not_identified);
-    system = system * norms.cwiseInverse().asDiagonal();
-    Eigen::CompleteOrthogonalDecomposition<Eigen::MatrixX<Scalar>> cod(system);
-    cod.setThreshold(n4sid_rank_threshold<Scalar>(samples));
-    if(cod.rank() < cod.cols())
-        return unexpected(sysid_error::model_not_identified);
-    return Eigen::VectorX<Scalar>{cod.solve(rhs).cwiseQuotient(norms)};
 }
 
 // @cite vanoverscheedemoor1996 -- Sec. 4.4.3, eqs. (4.55)-(4.61), pp. 125-127 (B and D by least squares on
@@ -149,7 +122,7 @@ expected<n4sid_input<Scalar, NX, NU, NY>, sysid_error> fit_input_matrices(const 
     P -= terms.L * regressors.Z_i;
 
     auto const r1 = regressors.U_f.rows();
-    auto const DB = solve_kronecker_system<Scalar>(kronecker_system<Scalar>(regressors.U_f.leftCols(r1), terms, nu), P.leftCols(r1).reshaped(), samples);
+    auto const DB = solve_full_column_rank<Scalar>(kronecker_system<Scalar>(regressors.U_f.leftCols(r1), terms, nu), P.leftCols(r1).reshaped(), samples);
     if(!DB)
         return unexpected(DB.error());
 

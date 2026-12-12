@@ -1,7 +1,8 @@
 #ifndef HPP_GUARD_CTRLPP_SYSID_BATCH_ARX_H
 #define HPP_GUARD_CTRLPP_SYSID_BATCH_ARX_H
 
-// @cite ljung1999 -- Ljung, "System Identification: Theory for the User", 1999, Ch. 4
+// @cite ljung1999 -- Ljung, "System Identification: Theory for the User", 1999, Sec. 4.2, Eq. (4.7) (ARX). The model is
+// y(t) = a1 y(t-1) + ... + b1 u(t-1) + ..., so each a_k is the negative of Ljung's.
 
 #include "ctrlpp/sysid/fit_metrics.h"
 #include "ctrlpp/sysid/sysid_types.h"

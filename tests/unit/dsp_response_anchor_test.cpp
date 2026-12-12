@@ -218,7 +218,7 @@ auto count_chebyshev1_order4(double fc, double fs, double ripple_db) -> chebyshe
 }
 
 // The DC normalization of a two-section cascade: per section two numerator and two denominator sums, the quotient
-// and the running product, then the correction quotient and the scaling of the first section's numerator.
+// and the running product, then the correction quotient and the scaling of the last section's numerator.
 constexpr double chebyshev1_normalization_roundings = 2.0 * 6.0 + 2.0;
 
 /// Bounds on |a1_float - a1_double| and |a2_float - a2_double|: the half-ulp store of a1 below 2 and of a2 below 1 at
@@ -572,21 +572,23 @@ TEST_CASE("A single-precision Chebyshev cascade at 20 Hz / 48 kHz matches the do
     for(std::size_t k = 0; k < 2; ++k)
     {
         CAPTURE(k);
+        // The cascade runs from the lowest Q to the highest, so section k holds pole pair 1 - k.
+        const auto& pole_pair = n.sections[1 - k];
         const auto& c = single->section(k).coefficients();
         const auto& d = reference->section(k).coefficients();
-        const double gap = n.sections[k].dc_denominator.value;
-        const double shape = shape_ratio_bound(d, gap, static_cast<double>(fc), static_cast<double>(fs), offset_perturbation(n.sections[k]));
+        const double gap = pole_pair.dc_denominator.value;
+        const double shape = shape_ratio_bound(d, gap, static_cast<double>(fc), static_cast<double>(fs), offset_perturbation(pole_pair));
         upper *= 1.0 + shape;
         lower *= 1.0 - shape;
-        // The first section's numerator carries the normalization, which absorbs the cascade's DC error.
-        if(k == 0)
+        // The last section's numerator carries the normalization, which absorbs the cascade's DC error.
+        if(k == 1)
         {
-            check_coefficient(c.a1, d.a1, n.sections[k].q1);
-            check_coefficient(c.a2, d.a2, n.sections[k].p2);
+            check_coefficient(c.a1, d.a1, pole_pair.q1);
+            check_coefficient(c.a2, d.a2, pole_pair.p2);
         }
         else
         {
-            check_section_coefficients(c, d, n.sections[k]);
+            check_section_coefficients(c, d, pole_pair);
         }
         single_cutoff *= magnitude_linear(c, static_cast<double>(fc), static_cast<double>(fs));
         reference_cutoff *= magnitude_linear(d, static_cast<double>(fc), static_cast<double>(fs));

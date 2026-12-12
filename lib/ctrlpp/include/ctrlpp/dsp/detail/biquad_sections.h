@@ -10,6 +10,7 @@
 #include "ctrlpp/expected.h"
 
 #include <cmath>
+#include <limits>
 #include <cstddef>
 #include <numbers>
 
@@ -17,17 +18,29 @@ namespace ctrlpp::detail
 {
 
 // pole_offset is 1 minus the product of the poles (1 - a2, or 1 + a1 for a first-order section), kept so an
-// offset-form numerator reuses it instead of re-forming it.
+// offset-form numerator reuses it instead of re-forming it. dc_denominator and nyquist_denominator are the design's
+// gaps at z = 1 and z = -1, 1 + a1 + a2 and 1 - a1 + a2.
 template <typename Scalar>
 struct offset_section
 {
     biquad_coeffs<Scalar> coeffs;
     Scalar dc_denominator;
+    Scalar nyquist_denominator;
     Scalar pole_offset;
 };
 
-// Unit-scale bilinear low-pass section with a1 and a2 stored as offsets from their limits -2 and 1, so the design
-// gap 1 + a1 + a2 = 4 beta0 / den0 is never formed by cancellation.
+// a1 = 2 (beta0 - 1) / den0 as an offset from the limit it is nearer, -2 while beta0 < 1 and +2 from there up (the
+// switch is at a quarter of the sample rate when g0 = 1), so the gap at that end of the band has no cancellation.
+template <typename Scalar>
+Scalar offset_a1(Scalar beta1, Scalar beta0, Scalar den0)
+{
+    if(beta0 < Scalar{1})
+        return Scalar{-2} + (Scalar{2} * beta1 + Scalar{4} * beta0) / den0;
+    return Scalar{2} - (Scalar{4} + Scalar{2} * beta1) / den0;
+}
+
+// Unit-scale bilinear low-pass section with a1 and a2 stored as offsets from their limits, so neither design gap,
+// 1 + a1 + a2 = 4 beta0 / den0 nor 1 - a1 + a2 = 4 / den0, is formed by cancellation.
 template <typename Scalar>
 offset_section<Scalar> bilinear_low_pass_section(Scalar omega, Scalar g1, Scalar g0)
 {
@@ -37,8 +50,9 @@ offset_section<Scalar> bilinear_low_pass_section(Scalar omega, Scalar g1, Scalar
     auto const b0 = beta0 / den0;
     auto const pole_offset = Scalar{2} * beta1 / den0;
     return offset_section<Scalar>{
-            .coeffs = biquad_coeffs<Scalar>{b0, Scalar{2} * b0, b0, Scalar{-2} + (Scalar{2} * beta1 + Scalar{4} * beta0) / den0, Scalar{1} - pole_offset},
+            .coeffs = biquad_coeffs<Scalar>{b0, Scalar{2} * b0, b0, offset_a1(beta1, beta0, den0), Scalar{1} - pole_offset},
             .dc_denominator = Scalar{4} * beta0 / den0,
+            .nyquist_denominator = Scalar{4} / den0,
             .pole_offset = pole_offset,
     };
 }
@@ -57,21 +71,26 @@ offset_section<Scalar> bilinear_notch_section(Scalar omega, Scalar q)
 }
 
 // The bilinear map of wc s / (s + wc) with k = 2 fs and wc = k Omega, divided through by k (1 + Omega): a1 is stored
-// as the offset -1 + D1 from its limit, D1 = 1 + a1 = 2 Omega / (1 + Omega).
+// as an offset from the limit it is nearer, -1 + D1 or 1 - N1, with D1 = 1 + a1 = 2 Omega / (1 + Omega) and
+// N1 = 1 - a1 = 2 / (1 + Omega).
 template <typename Scalar>
 offset_section<Scalar> bilinear_differentiator_section(Scalar omega, Scalar k)
 {
     auto const share = omega / (Scalar{1} + omega);
     auto const b0 = k * share;
     auto const gap = Scalar{2} * share;
+    auto const nyquist_gap = Scalar{2} / (Scalar{1} + omega);
+    auto const a1 = omega < Scalar{1} ? Scalar{-1} + gap : Scalar{1} - nyquist_gap;
     return offset_section<Scalar>{
-            .coeffs = biquad_coeffs<Scalar>{b0, -b0, Scalar{0}, Scalar{-1} + gap, Scalar{0}},
+            .coeffs = biquad_coeffs<Scalar>{b0, -b0, Scalar{0}, a1, Scalar{0}},
             .dc_denominator = gap,
+            .nyquist_denominator = nyquist_gap,
             .pole_offset = gap,
     };
 }
 
-// A section whose design gap is not finite cannot be judged against the floor, so finiteness is refused first.
+// A section whose design gap is not finite cannot be judged against the floor, so finiteness is refused first. The
+// gap at z = -1 is held to the same floor: rounded through zero it puts a real pole outside the unit circle.
 template <typename Scalar>
 ctrlpp::expected<biquad_coeffs<Scalar>, dsp_error> resolved_coefficients(offset_section<Scalar> const& section, Scalar resolution_factor)
 {
@@ -79,6 +98,8 @@ ctrlpp::expected<biquad_coeffs<Scalar>, dsp_error> resolved_coefficients(offset_
         return ctrlpp::unexpected(dsp_error::non_finite_input);
     if(auto const resolved = check_coefficient_resolution(section.dc_denominator, resolution_factor); !resolved.has_value())
         return ctrlpp::unexpected(resolved.error());
+    if(!(resolution_factor * std::numeric_limits<Scalar>::epsilon() < section.nyquist_denominator))
+        return ctrlpp::unexpected(dsp_error::cutoff_exceeds_nyquist);
     return section.coeffs;
 }
 

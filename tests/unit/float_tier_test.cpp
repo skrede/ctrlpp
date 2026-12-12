@@ -25,6 +25,7 @@
 
 using namespace ctrlpp;
 using Catch::Matchers::WithinAbs;
+using Catch::Matchers::WithinRel;
 
 TEST_CASE("place() accepts a numerically-conjugate float pole pair the way it does at double", "[float][anchor]")
 {
@@ -72,37 +73,32 @@ TEST_CASE("place() accepts a numerically-conjugate float pole pair the way it do
                  WithinAbs(static_cast<double>(static_cast<float>((*K_ref)(0, 1))), static_cast<double>(tol)));
 }
 
-TEST_CASE("biquad steady-state reset() at float matches the double reference near a singular DC gain", "[float][anchor]")
+TEST_CASE("biquad steady-state reset() lands on the stored fixed point near a singular DC gain at float and double", "[float][anchor]")
 {
-    // Coefficients constructed so 1+a1+a2 (the DC-gain denominator) is
-    // exactly "ten machine epsilons" of the instantiated Scalar -- as close
-    // to zero as that Scalar can meaningfully resolve. At double, ten
-    // epsilons (~2.2e-15) is safely under the hardcoded 1e-12 guard, so
-    // reset() correctly takes the "treat as singular, zero the state" branch
-    // and the very first sample out of process() equals the reset value
-    // exactly (b0=1). At float, ten epsilons (~1.2e-6) exceeds 1e-12, so the
-    // guard does not fire and reset() instead divides by this noise-floor
-    // denominator, producing a wildly incorrect steady state.
-    auto denom_probe = []<typename Scalar>(Scalar reset_value) -> Scalar
+    // 1 + a1 + a2 is exactly ten machine epsilons of the instantiated Scalar: a leaky integrator with its pole at
+    // 1 - 10 eps and a DC gain of 1 / (10 eps). The gap is exact, so reset(value) starts the section at its own
+    // fixed point value / (10 eps) at either precision; only a gap of exactly zero, a pole on z = 1, zeroes the state.
+    auto denom_probe = []<typename Scalar>(Scalar reset_value, Scalar gap) -> Scalar
     {
         biquad_coeffs<Scalar> c;
         c.b0 = Scalar{1};
         c.b1 = Scalar{0};
         c.b2 = Scalar{0};
-        c.a1 = Scalar{-1} + Scalar{10} * std::numeric_limits<Scalar>::epsilon();
+        c.a1 = Scalar{-1} + gap;
         c.a2 = Scalar{0};
         biquad<Scalar> filt(c);
         filt.reset(reset_value);
         return filt.process(reset_value);
     };
 
-    float y_f = denom_probe(2.0f);
-    double y_d = denom_probe(2.0);
+    const float eps_f = std::numeric_limits<float>::epsilon();
+    const double eps_d = std::numeric_limits<double>::epsilon();
+    const float y_f = denom_probe(2.0f, 10.0f * eps_f);
+    const double y_d = denom_probe(2.0, 10.0 * eps_d);
 
-    REQUIRE_THAT(y_d, WithinAbs(2.0, 1e-9));
+    REQUIRE_THAT(y_d, WithinRel(2.0 / (10.0 * eps_d), 4.0 * eps_d));
+    REQUIRE_THAT(static_cast<double>(y_f), WithinRel(static_cast<double>(2.0f / (10.0f * eps_f)), static_cast<double>(4.0f * eps_f)));
 
-    const float eps = std::numeric_limits<float>::epsilon();
-    const float tol = 2.0f * eps * (1.0f + std::abs(static_cast<float>(y_d)));
-    REQUIRE_THAT(static_cast<double>(y_f),
-                 WithinAbs(static_cast<double>(static_cast<float>(y_d)), static_cast<double>(tol)));
+    CHECK(denom_probe(2.0f, 0.0f) == 2.0f);
+    CHECK(denom_probe(2.0, 0.0) == 2.0);
 }

@@ -74,6 +74,11 @@ Refusals, checked in order:
 
 **Accuracy.** The coefficients carry the eigenvalues' rounding, so a round trip through `tf2ss` is not bit-exact even on small integer cases; it is bounded. The QR algorithm's eigenvalues are exact for the balanced matrix plus a perturbation of norm about n u ||A_bal||_F (u the unit roundoff), so each eigenvalue moves by at most r_i = kappa_i n u ||A_bal||_F to first order, with kappa_i its condition number. Writing e_k for the k-th coefficient of the polynomial with roots |lambda_i|, coefficient k moves by at most e_k(|lambda| + r) - e_k(|lambda|), plus the factor product's own rounding, gamma_m e_k(|lambda| + r) with gamma_m = m u / (1 - m u) and m counting two roundings per real factor and five per conjugate pair. The numerator inherits the two polynomials' bounds divided by alpha. On eight real poles from -0.1 to -1000 the recovered coefficients agree with the originals to about 4e-13 relative in the numerator and 2e-13 in the denominator.
 
+Two effects remain that the bound does not make small:
+
+- **Widely spread poles cost digits in the trailing coefficients**, which set the DC gain. The eigenvalue error is bounded by about `u ||A_bal||`, so the smallest pole carries a relative error near `u |lambda_max| / |lambda_min|`. On poles at `-1e-3`, `-1e-2`, `-1`, `-1e2`, `-1e4` and `-1e6` the denominator's largest relative coefficient error is `6.9e-10`, against `5.5e-15` on the poles `-1` to `-10`.
+- **A numerator coefficient that is exactly zero comes back as rounding noise**, since the numerator is the difference of two computed polynomials: below the exact leading `D`, the zero coefficients of a strictly proper system return at `1e-15` to `1e-12` in `double` and about `6e-7` in `float` on the test cases. The relative degree cannot be read off the result, and the noise adds spurious far-away zeros. MATLAB's and SciPy's `ss2tf` share the effect. Treat a numerator coefficient within the bound above as zero.
+
 ### conversion_error
 
 ```cpp

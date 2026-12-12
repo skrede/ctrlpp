@@ -1,10 +1,13 @@
 #ifndef HPP_GUARD_CTRLPP_SYSID_RLS_H
 #define HPP_GUARD_CTRLPP_SYSID_RLS_H
 
-// @cite ljung1999 -- Ljung, "System Identification: Theory for the User", 1999
+// @cite ljung1999 -- Ljung, "System Identification: Theory for the User", 1999, Sec. 11.2, Eqs. (11.12a)-(11.12c), p. 365
 
 #include "ctrlpp/types.h"
 #include "ctrlpp/expected.h"
+
+#include "ctrlpp/detail/covariance_ops.h"
+#include "ctrlpp/detail/psd_acceptance.h"
 
 #include "ctrlpp/util/concepts.h"
 
@@ -25,6 +28,8 @@ enum class rls_error
     non_positive_forgetting_factor,
     forgetting_factor_above_unity,
     non_finite_initial_covariance,
+    asymmetric_initial_covariance,
+    indefinite_initial_covariance,
     non_positive_covariance_bound,
 };
 
@@ -67,8 +72,8 @@ public:
             return ctrlpp::unexpected(rls_error::non_positive_forgetting_factor);
         if(config.lambda > Scalar{1})
             return ctrlpp::unexpected(rls_error::forgetting_factor_above_unity);
-        if(!config.P0.allFinite())
-            return ctrlpp::unexpected(rls_error::non_finite_initial_covariance);
+        if(auto const checked = check_initial_covariance(config.P0); !checked)
+            return ctrlpp::unexpected(checked.error());
         if(!std::isfinite(config.cov_upper_bound) || !(config.cov_upper_bound > Scalar{0}))
             return ctrlpp::unexpected(rls_error::non_positive_covariance_bound);
         return rls{validated_tag{}, std::move(config)};
@@ -107,6 +112,18 @@ private:
         , m_theta{Vector<Scalar, NP>::Zero()}
         , m_P{std::move(config.P0)}
     {
+    }
+
+    // P0 is a covariance: an asymmetry within rounding drift is stored symmetrized, as the update stores P.
+    static ctrlpp::expected<void, rls_error> check_initial_covariance(Matrix<Scalar, NP, NP>& P0)
+    {
+        if(!P0.allFinite())
+            return ctrlpp::unexpected(rls_error::non_finite_initial_covariance);
+        if(!detail::symmetrize_within_drift(P0))
+            return ctrlpp::unexpected(rls_error::asymmetric_initial_covariance);
+        if(!detail::psd_within_rounding(P0))
+            return ctrlpp::unexpected(rls_error::indefinite_initial_covariance);
+        return {};
     }
 
     ctrlpp::expected<void, rls_update_error> check_denominator(Scalar denom, const Vector<Scalar, NP>& phi, const Vector<Scalar, NP>& P_phi) const

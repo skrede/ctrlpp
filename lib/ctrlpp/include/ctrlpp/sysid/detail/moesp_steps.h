@@ -4,12 +4,17 @@
 // @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.6 (PO-MOESP)
 
 #include "ctrlpp/sysid/detail/subspace_lq.h"
+#include "ctrlpp/sysid/detail/subspace_rank.h"
+
+#include "ctrlpp/sysid/sysid_types.h"
 
 #include "ctrlpp/types.h"
+#include "ctrlpp/expected.h"
 
 #include <Eigen/Dense>
 
 #include <cstddef>
+#include <utility>
 #include <algorithm>
 
 namespace ctrlpp::detail
@@ -87,33 +92,53 @@ void add_input_kronecker(Eigen::Ref<Eigen::MatrixX<Scalar>> M, const Eigen::Matr
         M.block(0, j * n, n, n).diagonal().array() += u(j);
 }
 
+template <typename Scalar>
+struct input_response_regression
+{
+    Eigen::MatrixX<Scalar> Phi;
+    Eigen::VectorX<Scalar> y;
+};
+
 // @cite verhaegen2007 -- Verhaegen & Verdult, "Filtering and System Identification: A Least Squares Approach", 2007, Sec. 9.2.4.3, Eqs. (9.23)-(9.25), pp. 306-307 (x0, B, D jointly)
 template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY, typename Derived1, typename Derived2>
-moesp_input_response<Scalar, NX, NU, NY> recover_initial_state_and_BD(
+input_response_regression<Scalar> input_response_regressors(
         const Matrix<Scalar, NX, NX>& A, const Matrix<Scalar, NY, NX>& C, const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U)
 {
     static constexpr auto nx = static_cast<Eigen::Index>(NX);
     static constexpr auto nu = static_cast<Eigen::Index>(NU);
     static constexpr auto ny = static_cast<Eigen::Index>(NY);
     auto const samples = Y.cols();
-    Eigen::MatrixX<Scalar> Phi = Eigen::MatrixX<Scalar>::Zero(samples * ny, nx * nu + ny * nu + nx);
-    Eigen::VectorX<Scalar> y(samples * ny);
+    input_response_regression<Scalar> regression{Eigen::MatrixX<Scalar>::Zero(samples * ny, nx * nu + ny * nu + nx), Eigen::VectorX<Scalar>(samples * ny)};
     Matrix<Scalar, NX, NX * NU> X = Matrix<Scalar, NX, NX * NU>::Zero();
     Matrix<Scalar, NY, NX> free_response = C;
     for(Eigen::Index t = 0; t < samples; ++t)
     {
-        Phi.block(t * ny, 0, ny, nx * nu) = C * X;
-        add_input_kronecker<Scalar>(Phi.block(t * ny, nx * nu, ny, ny * nu), U.col(t));
-        Phi.block(t * ny, nx * nu + ny * nu, ny, nx) = free_response;
-        y.segment(t * ny, ny) = Y.col(t);
+        regression.Phi.block(t * ny, 0, ny, nx * nu) = C * X;
+        add_input_kronecker<Scalar>(regression.Phi.block(t * ny, nx * nu, ny, ny * nu), U.col(t));
+        regression.Phi.block(t * ny, nx * nu + ny * nu, ny, nx) = free_response;
+        regression.y.segment(t * ny, ny) = Y.col(t);
         X = (A * X).eval();
         add_input_kronecker<Scalar>(X, U.col(t));
         free_response = (free_response * A).eval();
     }
-    Eigen::VectorX<Scalar> const theta = Phi.colPivHouseholderQr().solve(y);
-    return {theta.head(nx * nu).reshaped(nx, nu), theta.segment(nx * nu, ny * nu).reshaped(ny, nu), theta.tail(nx)};
+    return regression;
 }
 
+// An input that does not excite every column, a step or a single sinusoid against two states, leaves B, D and x0
+// undetermined, and the minimum-norm solution would be one of infinitely many exact fits; it is refused instead.
+template <typename Scalar, std::size_t NX, std::size_t NU, std::size_t NY, typename Derived1, typename Derived2>
+expected<moesp_input_response<Scalar, NX, NU, NY>, sysid_error> recover_initial_state_and_BD(
+        const Matrix<Scalar, NX, NX>& A, const Matrix<Scalar, NY, NX>& C, const Eigen::MatrixBase<Derived1>& Y, const Eigen::MatrixBase<Derived2>& U)
+{
+    static constexpr auto nx = static_cast<Eigen::Index>(NX);
+    static constexpr auto nu = static_cast<Eigen::Index>(NU);
+    static constexpr auto ny = static_cast<Eigen::Index>(NY);
+    auto regression = input_response_regressors<Scalar, NX, NU, NY>(A, C, Y, U);
+    auto const theta = solve_full_column_rank<Scalar>(std::move(regression.Phi), regression.y, Y.cols());
+    if(!theta)
+        return unexpected(theta.error());
+    return moesp_input_response<Scalar, NX, NU, NY>{theta->head(nx * nu).reshaped(nx, nu), theta->segment(nx * nu, ny * nu).reshaped(ny, nu), theta->tail(nx)};
+}
 }
 
 #endif

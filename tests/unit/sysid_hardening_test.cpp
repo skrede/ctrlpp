@@ -353,24 +353,17 @@ TEST_CASE("RLS refuses a denominator with no significant digits left in it",
         }
     }
 
-    SECTION("a canceled denominator far above unit scale is REFUSED")
+    SECTION("a regressor whose quadratic form leaves the denominator inside its rounding floor is REFUSED")
     {
-        // Definiteness of the initial covariance is deliberately not a
-        // construction condition -- a caller may pose any finite starting point --
-        // so an indefinite one is reachable, and with it a quadratic form that
-        // cancels. Here phi' P phi is two terms of magnitude 1e20 differing in
-        // the last few digits, so the residue is about 1e4 and carries no
-        // significant digits at all. An absolute floor sees 1e4, calls it healthy
-        // and divides a gain by rounding noise; the derived floor is 2.2e5 at
-        // this operand scale and refuses.
+        // The floor scales with |phi| |P phi|, so a regressor of 1e16 against a unit covariance direction puts the
+        // denominator 1 + lambda below it, and the update is refused without touching the state.
         ctrlpp::rls_config<double, 2> cfg;
         cfg.P0 = ctrlpp::Matrix<double, 2, 2>::Zero();
-        cfg.P0(0, 0) = 1e20;
-        cfg.P0(1, 1) = -1e20;
+        cfg.P0(0, 0) = 1.0;
         auto estimator = ctrlpp::test::constructed(ctrlpp::rls<double, 2>::create(cfg));
 
         Eigen::Vector2d phi;
-        phi << 1.0, 0.9999999999999999;
+        phi << 1.0, 1e16;
 
         const auto rejected = estimator.update(1.0, phi);
         REQUIRE_FALSE(rejected.has_value());
@@ -378,27 +371,46 @@ TEST_CASE("RLS refuses a denominator with no significant digits left in it",
         CHECK(estimator.parameters()(0) == 0.0);
         CHECK(estimator.parameters()(1) == 0.0);
     }
+}
 
-    SECTION("a covariance that has stopped being one is REFUSED by name")
+TEST_CASE("RLS refuses an initial covariance that is not one", "[rls][hardening][negative]")
+{
+    // An indefinite starting point would surface only later, as a canceled or negative denominator, or as a gain
+    // pointing against the prediction error while lambda + phi' P phi stays positive.
+    SECTION("an indefinite initial covariance")
     {
-        // The same indefinite starting point with a regressor that does not
-        // cancel: the quadratic form is a large NEGATIVE number, so the
-        // denominator is negative by far more than its own resolution. That is
-        // not a resolution question, it is the covariance having lost positive
-        // semidefiniteness, and a gain formed from it would point against the
-        // prediction error -- so it gets its own enumerator.
+        for(double negative : {-1e6, -1e20})
+        {
+            CAPTURE(negative);
+            ctrlpp::rls_config<double, 2> cfg;
+            cfg.P0 = ctrlpp::Matrix<double, 2, 2>::Zero();
+            cfg.P0(0, 0) = 1.0;
+            cfg.P0(1, 1) = negative;
+
+            const auto rejected = ctrlpp::rls<double, 2>::create(cfg);
+            REQUIRE_FALSE(rejected.has_value());
+            CHECK(rejected.error() == ctrlpp::rls_error::indefinite_initial_covariance);
+        }
+    }
+
+    SECTION("an asymmetric initial covariance")
+    {
         ctrlpp::rls_config<double, 2> cfg;
-        cfg.P0 = ctrlpp::Matrix<double, 2, 2>::Zero();
-        cfg.P0(0, 0) = 1.0;
-        cfg.P0(1, 1) = -1e6;
-        auto estimator = ctrlpp::test::constructed(ctrlpp::rls<double, 2>::create(cfg));
+        cfg.P0 << 1.0, 0.5, 0.0, 1.0;
 
-        Eigen::Vector2d phi;
-        phi << 0.0, 1.0;
-
-        const auto rejected = estimator.update(1.0, phi);
+        const auto rejected = ctrlpp::rls<double, 2>::create(cfg);
         REQUIRE_FALSE(rejected.has_value());
-        CHECK(rejected.error() == ctrlpp::rls_update_error::indefinite_covariance);
+        CHECK(rejected.error() == ctrlpp::rls_error::asymmetric_initial_covariance);
+    }
+
+    SECTION("a semidefinite covariance with rounding asymmetry is accepted and stored symmetrized")
+    {
+        ctrlpp::rls_config<double, 2> cfg;
+        cfg.P0 << 1.0, 1.0, 1.0 + 2.0 * std::numeric_limits<double>::epsilon(), 1.0;
+
+        const auto accepted = ctrlpp::rls<double, 2>::create(cfg);
+        REQUIRE(accepted.has_value());
+        CHECK(accepted->covariance()(0, 1) == accepted->covariance()(1, 0));
     }
 }
 
@@ -449,6 +461,30 @@ TEST_CASE("recursive_arx forwards a refused sample instead of swallowing it",
     // wrapper after the estimator had correctly declined it.
     REQUIRE(arx.update(0.8, 0.3).has_value());
     CHECK(arx.parameters().allFinite());
+}
+
+TEST_CASE("recursive_arx keeps a finite sample the estimator refuses in its history", "[recursive_arx][hardening][negative]")
+{
+    // The output 1e200 is finite, but the next regressor's quadratic form overflows and the estimator refuses it.
+    // The plant still moved one step, so the history advances; held back, the 1e200 would stay in every later
+    // regressor and the wrapper would refuse every sample after it.
+    ctrlpp::rls_config<double, 2> cfg;
+    cfg.lambda = 1.0;
+    cfg.P0 = ctrlpp::Matrix<double, 2, 2>::Identity();
+    auto arx = ctrlpp::test::constructed(ctrlpp::recursive_arx<double, 1, 1>::create(cfg));
+    auto reference = ctrlpp::test::constructed(ctrlpp::rls<double, 2>::create(cfg));
+
+    REQUIRE(arx.update(1e200, 0.0).has_value());
+    REQUIRE(reference.update(1e200, Eigen::Vector2d::Zero()).has_value());
+
+    const auto rejected = arx.update(2.0, 3.0);
+    REQUIRE_FALSE(rejected.has_value());
+    CHECK(rejected.error() == ctrlpp::recursive_arx_update_error::non_finite_denominator);
+
+    REQUIRE(arx.update(5.0, 0.0).has_value());
+    REQUIRE(reference.update(5.0, Eigen::Vector2d(2.0, 3.0)).has_value());
+    CHECK(arx.parameters() == reference.parameters());
+    CHECK(arx.covariance() == reference.covariance());
 }
 
 TEST_CASE("recursive_arx refuses a non-finite input without poisoning its history",

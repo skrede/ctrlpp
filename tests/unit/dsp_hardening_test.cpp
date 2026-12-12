@@ -24,7 +24,7 @@
 //    every specification had failed the case would have passed silently.
 //  * The Chebyshev precision cases compare against the EXACT design, computed at
 //    60 significant digits by a standard-library generator, with one-sided
-//    counted rounding margins. The first section's numerator, which carries the
+//    counted rounding margins. The last section's numerator, which carries the
 //    DC normalization, is judged through the stored cascade's DC gain, evaluated
 //    in double-double against the exact DC target, so the margin covers the
 //    normalization's own rounding and not the offsets' formation error divided by
@@ -43,6 +43,7 @@
 #include <limits>
 #include <random>
 #include <cstddef>
+#include <cstdint>
 #include <numbers>
 
 using Catch::Matchers::WithinRel;
@@ -172,8 +173,9 @@ struct counted_margins
     double dc_gain;
 };
 
-/// The first section's numerator carries the DC normalization, so it is judged through the stored cascade's DC gain,
-/// which does not see the offsets' formation error: the normalization divided by the same stored gaps.
+/// The last section's numerator carries the DC normalization, so it is judged through the stored cascade's DC gain,
+/// which does not see the offsets' formation error: the normalization divided by the same stored gaps. The exact
+/// sections are listed in cascade order, lowest Q first.
 template <typename Scalar>
 void check_against_exact_design(ctrlpp::cascaded_biquad<Scalar, 2> const& design, std::array<exact_section, 2> const& exact, double_double dc_target, counted_margins const& counts)
 {
@@ -189,7 +191,7 @@ void check_against_exact_design(ctrlpp::cascaded_biquad<Scalar, 2> const& design
         CHECK(c.b2 == c.b0);
         CHECK(deviation(c.a1, exact[k].a1) <= counts.offset);
         CHECK(deviation(c.a2, exact[k].a2) <= counts.offset);
-        if(k > 0)
+        if(k + 1 < exact.size())
             CHECK(deviation(c.b0, exact[k].b0) <= counts.numerator);
     }
     CHECK(relative_deviation(stored_dc_gain(design), dc_target) / unit <= counts.dc_gain);
@@ -501,8 +503,9 @@ TEST_CASE("Single-precision cascades below the coefficient-resolution floor are 
     REQUIRE(!butterworth.has_value());
     CHECK(butterworth.error() == ctrlpp::dsp_error::cutoff_below_coefficient_resolution);
 
-    // At 7e-5 the 1 dB Chebyshev cascade's first section (pole radius squared 0.987) clears the floor with a gap of
-    // 1.6 float eps, and its second (0.279) does not, at 0.45 eps: every section is checked, the smallest gap deciding.
+    // At 7e-5 the 1 dB Chebyshev cascade's high-Q section (pole radius squared 0.987) clears the floor with a gap of
+    // 1.6 float eps, and its low-Q section (0.279) does not, at 0.45 eps: every section is checked, the smallest gap
+    // deciding.
     auto const chebyshev = ctrlpp::make_chebyshev1<4>(0.07f, 1000.f, 1.0f);
     REQUIRE(!chebyshev.has_value());
     CHECK(chebyshev.error() == ctrlpp::dsp_error::cutoff_below_coefficient_resolution);
@@ -576,21 +579,21 @@ TEST_CASE("make_chebyshev1 matches the exact design within its counted rounding"
     // does not round its elementary functions correctly. Each call carries its argument's error through its slope
     // |x f'(x) / f(x)|, power-of-two scalings and Sterbenz-exact differences are free, and the first-order sum is
     // rounded up so the ceiling absorbs the second-order terms. Every count below is the larger one. The largest
-    // offset count is 10.97 (a2 of the second section), so 11; the second section's unnormalized numerator 35.07, so
+    // offset count is 10.97 (a2 of the first section), so 11; the first section's unnormalized numerator 35.07, so
     // 36; the DC gain 10.5 for the normalization (per section 1.75 for b0 + b1 + b2, 1 for the gap since 1 + a1 is
     // Sterbenz-exact, 1 for the quotient; then the product, the correction and its product) plus 3.14 for the target
     // 1 / sqrt(1 + eps^2), so 14. The double-double evaluation adds near 2^-104.
     constexpr std::array<exact_section, 2> exact{
-        exact_section{
-            .a1 = {-0x1.7fe2cdb25ede1p+0, -0x1.5c458107b7f71p-56},
-            .a2 = {0x1.b249b813a8ac9p-1, -0x1.f3cfa944b02f0p-56},
-            .b0 = {0x1.6508395dd5e0dp-4, 0x1.5fd5ab672fb3ep-59},
-        },
-        exact_section{
-            .a1 = {-0x1.8e0666caac2a1p+0, -0x1.78d46386e4c90p-54},
-            .a2 = {0x1.4c7073a07a2a8p-1, 0x1.228a08a43bd25p-57},
-            .b0 = {0x1.831d30590eb2bp-6, -0x1.48322725d4ebdp-60},
-        },
+            exact_section{
+                    .a1 = {-0x1.8e0666caac2a1p+0, -0x1.78d46386e4c90p-54},
+                    .a2 = {0x1.4c7073a07a2a8p-1, 0x1.228a08a43bd25p-57},
+                    .b0 = {0x1.831d30590eb2bp-6, -0x1.48322725d4ebdp-60},
+            },
+            exact_section{
+                    .a1 = {-0x1.7fe2cdb25ede1p+0, -0x1.5c458107b7f71p-56},
+                    .a2 = {0x1.b249b813a8ac9p-1, -0x1.f3cfa944b02f0p-56},
+                    .b0 = {0x1.6508395dd5e0dp-4, 0x1.5fd5ab672fb3ep-59},
+            },
     };
     constexpr double_double dc_target{0x1.c8520affa0a4bp-1, -0x1.2e5103f561a6fp-55};
 
@@ -606,20 +609,20 @@ TEST_CASE("make_chebyshev1 matches the exact small-ripple design within its coun
     // coefficients land thousands of float epsilons from the exact design. Through expm1 they stay within their
     // counted bounds, counted as in the case above in float eps against the exact design at the float ripple
     // 0x1.a36e2ep-14 from the same generator: the offsets 311.93 of their own magnitude, so 312, since a2 of the
-    // second section is 0.076 and its offset 0.924 weighs twelve times; the unnormalized numerator 40.62, so 41; the
+    // first section is 0.076 and its offset 0.924 weighs twelve times; the unnormalized numerator 40.62, so 41; the
     // DC gain 11.94 for the normalization (1 + a1 is not Sterbenz-exact here, |a1| < 1/2) plus 2.50 for the target,
     // so 15.
     constexpr std::array<exact_section, 2> exact{
-        exact_section{
-            .a1 = {-0x1.99cb3a3f35f6cp-2, -0x1.67211adbfd55ap-57},
-            .a2 = {0x1.f9d4743f2ddf5p-2, -0x1.7fddec3773b9ap-61},
-            .b0 = {0x1.18024e7ffdfa2p-2, 0x1.a038419822dbbp-57},
-        },
-        exact_section{
-            .a1 = {-0x1.6c9db86fd1829p-2, -0x1.e7383d4f08c4ep-56},
-            .a2 = {0x1.383bdc84a1aa0p-4, 0x1.cf157bfb1030ep-59},
-            .b0 = {0x1.70b89f58ab73fp-3, 0x1.295539182ca0ap-57},
-        },
+            exact_section{
+                    .a1 = {-0x1.6c9db86fd1829p-2, -0x1.e7383d4f08c4ep-56},
+                    .a2 = {0x1.383bdc84a1aa0p-4, 0x1.cf157bfb1030ep-59},
+                    .b0 = {0x1.70b89f58ab73fp-3, 0x1.295539182ca0ap-57},
+            },
+            exact_section{
+                    .a1 = {-0x1.99cb3a3f35f6cp-2, -0x1.67211adbfd55ap-57},
+                    .a2 = {0x1.f9d4743f2ddf5p-2, -0x1.7fddec3773b9ap-61},
+                    .b0 = {0x1.18024e7ffdfa2p-2, 0x1.a038419822dbbp-57},
+            },
     };
     constexpr double_double dc_target{0x1.fffe7db14b8a2p-1, 0x1.057f05701de2ap-58};
 
@@ -729,4 +732,111 @@ TEST_CASE("Biquad reset with a degenerate denominator zeroes the state",
     // property at all.
     REQUIRE(filter.process(0.0) == 0.0);
     REQUIRE(filter.process(0.0) == 0.0);
+}
+
+TEST_CASE("Biquad reset warm-starts every single-precision design the floor accepts", "[biquad][hardening][precision]")
+{
+    // Down to the floor the stored gap 1 + a1 + a2 is a few float eps but exact, so the warm start lands on the
+    // section's own fixed point: the first output after reset(value) is value times the stored DC gain.
+    for(float cutoff : {1.0f, 0.26f, 0.1f, 0.05f})
+    {
+        CAPTURE(cutoff);
+        auto filter = ctrlpp::biquad<float>::low_pass(cutoff, 1000.0f);
+        REQUIRE(filter.has_value());
+        auto const& c = filter->coefficients();
+        double const numerator = static_cast<double>(c.b0) + static_cast<double>(c.b1) + static_cast<double>(c.b2);
+        double const stored_dc = numerator / (1.0 + static_cast<double>(c.a1) + static_cast<double>(c.a2));
+        filter->reset(1.0f);
+        CHECK_THAT(double{filter->process(1.0f)}, WithinRel(stored_dc, 8.0 * double{std::numeric_limits<float>::epsilon()}));
+    }
+
+    auto cascade = ctrlpp::make_butterworth<4>(0.2f, 1000.0f);
+    REQUIRE(cascade.has_value());
+    double const stored_dc = stored_dc_gain(*cascade).hi;
+    cascade->reset(5.0f);
+    CHECK_THAT(double{cascade->process(5.0f)}, WithinRel(5.0 * stored_dc, 16.0 * double{std::numeric_limits<float>::epsilon()}));
+}
+
+TEST_CASE("Biquad reset zeroes a hand-written integrating section whose pole rounding left off z = 1", "[biquad][hardening][precision]")
+{
+    // 1 / ((1 - z^-1)(1 - p z^-1)): the stored 1 + a1 + a2 is the rounding error of 1 + p, not zero, so its DC gain of
+    // about 1 / eps is an artifact and the section has no fixed point to warm-start on.
+    auto first_output = []<typename Scalar>(Scalar p) -> Scalar
+    {
+        ctrlpp::biquad<Scalar> filter(ctrlpp::biquad_coeffs<Scalar>{Scalar{1}, Scalar{0}, Scalar{0}, -(Scalar{1} + p), p});
+        auto const& c = filter.coefficients();
+        REQUIRE(Scalar{1} + c.a1 + c.a2 != Scalar{0});
+        filter.reset(Scalar{1});
+        return filter.process(Scalar{1});
+    };
+    for(double p : {0.3, 0.9})
+    {
+        CAPTURE(p);
+        CHECK(first_output(p) == 1.0);
+    }
+    for(float p : {0.3f, 0.7f})
+    {
+        CAPTURE(p);
+        CHECK(first_output(p) == 1.0f);
+    }
+}
+
+TEST_CASE("biquad low_pass and notch refuse a single-precision design whose gap at Nyquist the coefficients cannot carry", "[biquad][hardening][error]")
+{
+    // At 0.49999 of the sample rate the design gap 1 - a1 + a2 = 4 / den0 is 4e-9, far below float eps, and the
+    // stored coefficients round it through zero into a real pole outside the unit circle.
+    auto const low_pass = ctrlpp::biquad<float>::low_pass(499.99f, 1000.0f);
+    REQUIRE(!low_pass.has_value());
+    CHECK(low_pass.error() == ctrlpp::dsp_error::cutoff_exceeds_nyquist);
+    auto const notch = ctrlpp::biquad<float>::notch(499.99f, 1000.0f, 5.0f);
+    REQUIRE(!notch.has_value());
+    CHECK(notch.error() == ctrlpp::dsp_error::cutoff_exceeds_nyquist);
+    auto const butterworth = ctrlpp::make_butterworth<4>(499.99f, 1000.0f);
+    REQUIRE(!butterworth.has_value());
+    CHECK(butterworth.error() == ctrlpp::dsp_error::cutoff_exceeds_nyquist);
+
+    // Every design the guard accepts near Nyquist keeps that gap positive as stored.
+    std::int32_t accepted = 0;
+    for(std::int32_t i = 0; i < 4000; ++i)
+    {
+        float const cutoff = 490.0f + 0.0025f * static_cast<float>(i);
+        CAPTURE(cutoff);
+        for(auto const& design : {ctrlpp::biquad<float>::low_pass(cutoff, 1000.0f), ctrlpp::biquad<float>::notch(cutoff, 1000.0f, 5.0f)})
+        {
+            if(!design.has_value())
+                continue;
+            ++accepted;
+            auto const& c = design->coefficients();
+            CHECK(1.0 - double{c.a1} + double{c.a2} > 0.0);
+        }
+    }
+    CHECK(accepted > 7000);
+}
+
+TEST_CASE("make_chebyshev1 refuses a ripple whose ripple factor overflows", "[biquad][hardening][error]")
+{
+    // 10^(ripple / 10) overflows float from about 385 dB and double from about 3083 dB; the overflowed factor would
+    // leave undamped poles and a zero numerator.
+    auto const single = ctrlpp::make_chebyshev1<2>(100.0f, 1000.0f, 390.0f);
+    REQUIRE(!single.has_value());
+    CHECK(single.error() == ctrlpp::dsp_error::non_finite_input);
+    auto const reference = ctrlpp::make_chebyshev1<2>(100.0, 1000.0, 3200.0);
+    REQUIRE(!reference.has_value());
+    CHECK(reference.error() == ctrlpp::dsp_error::non_finite_input);
+    CHECK(ctrlpp::make_chebyshev1<2>(100.0f, 1000.0f, 30.0f).has_value());
+}
+
+TEST_CASE("Butterworth and Chebyshev cascades run from the lowest Q to the highest", "[biquad][hardening]")
+{
+    // A section's damping 1 - a2 shrinks as its Q grows, so a2 rises along the cascade.
+    auto const butterworth = ctrlpp::make_butterworth<6>(100.0, 1000.0);
+    auto const chebyshev = ctrlpp::make_chebyshev1<6>(100.0, 1000.0, 1.0);
+    REQUIRE(butterworth.has_value());
+    REQUIRE(chebyshev.has_value());
+    for(std::size_t k = 0; k + 1 < 3; ++k)
+    {
+        CAPTURE(k);
+        CHECK(butterworth->section(k).coefficients().a2 < butterworth->section(k + 1).coefficients().a2);
+        CHECK(chebyshev->section(k).coefficients().a2 < chebyshev->section(k + 1).coefficients().a2);
+    }
 }

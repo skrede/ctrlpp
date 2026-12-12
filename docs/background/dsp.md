@@ -194,11 +194,13 @@ pair, and each zero pair, independently of the others
 ctrlpp builds even-order cascades only, `make_butterworth<Order>` and
 `make_chebyshev1<Order>`. A Butterworth section $k$ has
 $1/Q_k = 2\cos\theta_k$ with $\theta_k = \pi(2k + 1)/(2\,\text{Order})$. A
-Chebyshev Type I section has the prototype poles
+Chebyshev Type I section holds the prototype poles
 $-\sinh v \sin\theta_k \pm j \cosh v \cos\theta_k$, with
 $v = \operatorname{asinh}(1/\varepsilon)/\text{Order}$ and
-$\varepsilon = \sqrt{10^{r/10} - 1}$ for a ripple of $r$ dB. Its DC gain is set
-to $1/\sqrt{1 + \varepsilon^2}$, so the passband peaks at 0 dB
+$\varepsilon = \sqrt{10^{r/10} - 1}$ for a ripple of $r$ dB. Both cascades
+hold their sections from the lowest $Q$ to the highest, so the Chebyshev pair
+$k = 0$, nearest the imaginary axis, comes last. The Chebyshev cascade's DC
+gain is set to $1/\sqrt{1 + \varepsilon^2}$, so the passband peaks at 0 dB
 [4, Sec. 7.3; App. B.1, Eq. (B.3); App. B.2, Eqs. (B.4), (B.5) and (B.7)--(B.9)].
 
 ## Frequency Response

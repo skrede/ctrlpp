@@ -152,6 +152,8 @@ A caller that must tell an unstable, uncontrollable or unobservable system from 
 
 `is_controllable` and `is_observable` count the pivots of `Eigen::FullPivLU` whose magnitude exceeds `NX * eps` times the largest pivot, `eps` being the machine epsilon of `Scalar`. A system whose controllability or observability matrix is rank-deficient only by less than that threshold reads as `false`, although it is controllable or observable in exact arithmetic. With `A = diag(1, 2)` and `B = [b; 1]` in `double`, `b = 1e-14` answers `true` and `b = 1e-15` answers `false`. A `false` therefore also covers "too close to rank-deficient to resolve in `Scalar`".
 
+The reach is wider than an extreme entry suggests. A chain of `N` integrators discretized by `zoh` is controllable and observable in exact arithmetic, but its columns `A^k B` are nearly parallel and the pivots fall like `dt^k`: in `double` at `dt = 1e-3` the chain reads `false` from `N = 6`, and in `float` at `dt = 1e-2` from `N = 4`. The Kalman rank condition (Kailath 1980, Sec. 6.2.1) is a statement in exact arithmetic, not a numerical method. Orthogonal staircase (Hessenberg) reductions avoid forming the powers `A^k B` and are the usual numerical alternative; none is implemented.
+
 ### The stability tests have no margin
 
 `is_stable` compares each computed pole exactly against the imaginary axis or the unit circle, and the closed-loop and observer tests compare exactly against the unit circle. A pole within rounding of the boundary can be reported either way: a continuous pole computed at `-1e-300` answers `true`. Neither test measures a stability margin.

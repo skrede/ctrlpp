@@ -89,12 +89,14 @@ expected<moesp_result<Scalar, NX, NU, NY>, sysid_error> moesp_system(moesp_subsp
         return unexpected(sysid_error::model_not_identified);
 
     auto const fit = recover_initial_state_and_BD<Scalar, NX, NU, NY>(A, C, Y, U);
-    if(!fit.B.allFinite() || !fit.D.allFinite() || !fit.x0.allFinite())
+    if(!fit)
+        return unexpected(fit.error());
+    if(!fit->B.allFinite() || !fit->D.allFinite() || !fit->x0.allFinite())
         return unexpected(sysid_error::model_not_identified);
 
-    discrete_state_space<Scalar, NX, NU, NY> sys{A, fit.B, C, fit.D};
-    auto const metrics = per_output_metrics<Scalar, NY>(Y, simulate_from_initial_state(sys, fit.x0, U));
-    return assemble_moesp_result(sys, subspace, metrics, fit.x0);
+    discrete_state_space<Scalar, NX, NU, NY> sys{A, fit->B, C, fit->D};
+    auto const metrics = per_output_metrics<Scalar, NY>(Y, simulate_from_initial_state(sys, fit->x0, U));
+    return assemble_moesp_result(sys, subspace, metrics, fit->x0);
 }
 
 }

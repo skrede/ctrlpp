@@ -8,14 +8,15 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
+#include <algorithm>
 
 namespace ctrlpp::detail
 {
 
-// Scaled by Scalar's own epsilon and the magnitude of the summed operands, so it holds at float and double alike. The
-// default coefficient is twice the number of terms in the tested sum 1 + a1 + a2.
+// Scaled by Scalar's own epsilon and the magnitude of the tested quantity, so it holds at float and double alike.
 template <typename Scalar>
-Scalar biquad_singular_tol(Scalar scale, Scalar coeff = Scalar{6})
+Scalar biquad_singular_tol(Scalar scale, Scalar coeff)
 {
     return coeff * std::numeric_limits<Scalar>::epsilon() * scale;
 }
@@ -89,6 +90,24 @@ template <typename Scalar>
 bool coefficients_finite(biquad_coeffs<Scalar> const& c)
 {
     return std::isfinite(c.b0) && std::isfinite(c.b1) && std::isfinite(c.b2) && std::isfinite(c.a1) && std::isfinite(c.a2);
+}
+
+// The DC gain of the coefficients as stored. With a1 in [-2, -1/2] and a2 near -(1 + a1), both additions in
+// 1 + a1 + a2 are exact by Sterbenz's lemma, so a factory design keeps its gap however small; its numerator sum is of
+// the gap's size. A gap within rounding of 1 + |a1| + |a2| and of the numerator sum is a pole meant for z = 1 whose
+// rounding left a gain near 1 / eps, often a pole outside the unit circle, so it has no usable gain either.
+template <typename Scalar>
+std::optional<Scalar> stored_dc_gain(biquad_coeffs<Scalar> const& c)
+{
+    auto const gap = Scalar{1} + c.a1 + c.a2;
+    auto const numerator = c.b0 + c.b1 + c.b2;
+    auto const gap_floor = biquad_singular_tol(std::min(Scalar{1} + std::abs(c.a1) + std::abs(c.a2), std::abs(numerator)), Scalar{6});
+    if(std::abs(gap) <= gap_floor)
+        return std::nullopt;
+    auto const gain = numerator / gap;
+    if(!std::isfinite(gain))
+        return std::nullopt;
+    return gain;
 }
 
 template <typename Scalar>

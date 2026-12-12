@@ -71,17 +71,17 @@ Every design factory returns `ctrlpp::expected<Filter, dsp_error>` and rejects i
 
 | Enumerator | Rejected input |
 |------------|----------------|
-| `non_finite_input` | Any design parameter (frequency, sample rate, quality factor, ripple) is NaN or infinite, or the design chain produced a non-finite coefficient |
+| `non_finite_input` | Any design parameter (frequency, sample rate, quality factor, ripple) is NaN or infinite, the Chebyshev ripple factor `eps` overflows (`ripple_db` from about 385 in `float` and 3083 in `double`), or the design chain produced a non-finite coefficient |
 | `non_positive_sample_rate` | `sample_hz <= 0` |
-| `cutoff_exceeds_nyquist` | The design frequency lies outside the open interval `(0, sample_hz / 2)`. A discrete-time filter can only realize a response strictly below half the sample rate; at or above it the design frequency aliases (Nyquist criterion) |
+| `cutoff_exceeds_nyquist` | The design frequency lies outside the open interval `(0, sample_hz / 2)`. A discrete-time filter can only realize a response strictly below half the sample rate; at or above it the design frequency aliases (Nyquist criterion). Also reported when a section's gap at Nyquist, `1 - a1 + a2` (`1 - a1` for the dirty derivative), is at or below `resolution_factor * eps`, so the frequency lies too close to `sample_hz / 2` for `Scalar`. See [Nyquist floor](#nyquist-floor) |
 | `non_positive_q` | Notch quality factor `q <= 0` |
 | `non_positive_ripple` | Chebyshev Type I passband ripple `ripple_db <= 0`. The ripple factor is `eps = sqrt(10^(ripple_db / 10) - 1)`, whose radicand is non-positive for every `ripple_db <= 0`, and at exactly zero the following `asinh(1 / eps)` takes an infinite argument. An equiripple passband is defined by a strictly positive ripple, so this is an exact domain bound and carries no tolerance |
 | `invalid_resolution_factor` | The `resolution_factor` of `low_pass`, `notch`, `dirty_derivative`, `make_butterworth` or `make_chebyshev1` is NaN, infinite, or not strictly positive, so the refusal bound it scales has no meaning |
 | `cutoff_below_coefficient_resolution` | A section's design gap `D = 1 + a1 + a2` (`1 + a1` for the first-order dirty derivative) is at or below `resolution_factor * eps`, so the stored coefficients cannot carry one correct digit of it. See [Coefficient-resolution floor](#coefficient-resolution-floor) |
 
-The low-pass family (`low_pass`, `make_butterworth`, `make_chebyshev1`) checks, in order: the ripple (Chebyshev only), non-finite parameters, the sample rate, the Nyquist interval, the resolution factor, a cutoff ratio that rounds onto zero or Nyquist in the pre-warp `tan(pi * cutoff_hz / sample_hz)` (`cutoff_exceeds_nyquist`), and then, per section, a non-finite coefficient followed by the coefficient-resolution floor; a design with several defects reports the first matching enumerator. The Nyquist bound is strict on both sides: `cutoff == sample_hz / 2` is rejected. The zero-ripple boundary is rejected too, along with negative zero: a Chebyshev Type I design with no ripple is not a degenerate Butterworth, it is outside the design's domain. Use `make_butterworth` for a maximally flat passband.
+The low-pass family (`low_pass`, `make_butterworth`, `make_chebyshev1`) checks, in order: the ripple (Chebyshev only), non-finite parameters, the sample rate, the Nyquist interval, the resolution factor, a cutoff ratio that rounds onto zero or Nyquist in the pre-warp `tan(pi * cutoff_hz / sample_hz)` (`cutoff_exceeds_nyquist`), and then, per section, a non-finite coefficient followed by the coefficient-resolution floor and the Nyquist floor; a design with several defects reports the first matching enumerator. The Nyquist bound is strict on both sides: `cutoff == sample_hz / 2` is rejected. The zero-ripple boundary is rejected too, along with negative zero: a Chebyshev Type I design with no ripple is not a degenerate Butterworth, it is outside the design's domain. Use `make_butterworth` for a maximally flat passband.
 
-`notch` checks a non-finite `q` first, then the frequency, sample rate and Nyquist checks above, then `q <= 0`, then the same resolution factor, pre-warp, non-finite and floor checks. `dirty_derivative` checks in the low-pass order. A `q` so small that `1 / q` overflows, or a `sample_hz` so large that the derivative gain `2 * sample_hz` overflows, is refused with `non_finite_input`.
+`notch` checks a non-finite `q` first, then the frequency, sample rate and Nyquist checks above, then `q <= 0`, then the same resolution factor, pre-warp, non-finite and floor checks. `make_chebyshev1` checks the overflow of its ripple factor with the ripple, first. `dirty_derivative` checks in the low-pass order. A `q` so small that `1 / q` overflows, or a `sample_hz` so large that the derivative gain `2 * sample_hz` overflows, is refused with `non_finite_input`.
 
 Every design factory sweeps the coefficients it is about to emit and reports `non_finite_input` rather than returning them, so a successful design never hands back a filter whose difference equation immediately contaminates its state.
 
@@ -97,13 +97,13 @@ rho = resolution_factor * eps / D
 
 and every low-pass-family factory refuses a design with `rho >= 1`, where `D = 4 beta0 / (1 + beta1 + beta0)` is computed from the design (never from the stored coefficients) and, for a cascade, the smallest section gap decides. `resolution_factor` defaults to the counted `3/4`. A caller who needs the gap resolved to a relative accuracy `tau` passes `3/4 / tau`; for example `0.75f / 1e-3f` refuses a float low-pass at 1 Hz / 1000 Hz, which the default accepts.
 
-The sections are formed at unit scale from `Omega = tan(pi * fc / fs)` with `a1` and `a2` stored as offsets from -2 and 1, so the gap is never formed by cancellation and the representation, not the formula, is what limits a design: across the float sweep below, every float coefficient is within its counted rounding bound of the double design rounded to float.
+The sections are formed at unit scale from `Omega = tan(pi * fc / fs)` with `a1` stored as an offset from -2 while `beta0 = Omega^2 g0` is below 1, which is below `fs / 4` for `g0 = 1` (and from +2 above, for the [Nyquist floor](#nyquist-floor)), and `a2` as an offset from 1, so the gap is never formed by cancellation and the representation, not the formula, is what limits a design: across the float sweep below, every float coefficient is within its counted rounding bound of the double design rounded to float.
 
 | Design | `float` floor `fc / fs` | `double` floor `fc / fs` |
 |--------|-------------------------|--------------------------|
 | `low_pass` | `4.76e-5` | `2.05e-9` |
 | `make_butterworth<4>` | `4.76e-5` | `2.05e-9` |
-| `make_chebyshev1<4>`, 1 dB ripple | `9.00e-5` (second section, pole radius squared 0.279) | `3.89e-9` |
+| `make_chebyshev1<4>`, 1 dB ripple | `9.00e-5` (low-Q section, pole radius squared 0.279) | `3.89e-9` |
 
 `rho` and the measured error of a float `low_pass` at `fs = 1000`, evaluated in double from the stored coefficients:
 
@@ -166,6 +166,12 @@ Just above the floor the stored gap can be off by up to `rho`, nearly 100 percen
 |--------|-----------------------------|---------------|----------------|
 | `notch`, `q = 0.7` | `7/4` | `7.27e-5` | `3.14e-9` |
 | `dirty_derivative` | `1/4` | `4.74e-9` | `8.83e-18` |
+
+### Nyquist floor
+
+Near `sample_hz / 2` the poles of a low-pass section approach `z = -1`, and the gap that matters is the mirror of the one at DC, `1 - a1 + a2 = 4 / (1 + beta1 + beta0)`, which shrinks as `(1 / Omega)^2`. Once `beta0` reaches 1, at `fs / 4` for `low_pass`, `notch` and `make_butterworth`, the factories store `a1` as an offset from its limit +2, so `a1` near 2 and `a2` near 1 carry the same `3/4 eps` storage error as at DC, and every factory refuses a section whose design gap at Nyquist is at or below `resolution_factor * eps` with `cutoff_exceeds_nyquist`; rounded through zero, that gap puts a real pole outside the unit circle. The notch's numerator gap at Nyquist equals its denominator's, as at DC, so the notch is judged by the same gap. The dirty derivative's pole approaches `z = -1` as `1 - a1 = 2 / (1 + Omega)`, stored as an offset from +1 above `fs / 4`.
+
+In `float` at `fs = 1000` this refuses a `low_pass` or `notch` (`q = 5`) at `499.99` Hz, a cutoff whose stored `1 - a1 + a2` would round through zero, and accepts `499.9` Hz; the `float` `low_pass` floor there is `499.952` Hz. Over every `float` cutoff from `250` to `500` Hz, every section that `low_pass`, `notch` (`q = 0.7` and `5`), `dirty_derivative`, `make_butterworth<4>` and `make_chebyshev1<4>` (1 dB) accept has a positive stored gap at Nyquist.
 
 ### Vector forwarders
 
@@ -236,7 +242,7 @@ void reset();
 void reset(Scalar value);
 ```
 
-Resets internal state to zero, or initializes the filter state such that a constant input of `value` would produce the corresponding steady-state output `value * (b0 + b1 + b2) / (1 + a1 + a2)`. When `|1 + a1 + a2|` is below `6 eps (1 + |a1| + |a2|)`, a pole at or within rounding of `z = 1` with no finite DC gain, `reset(value)` zeroes the state instead.
+Resets internal state to zero, or initializes the filter state such that a constant input of `value` would produce the corresponding steady-state output `value * (b0 + b1 + b2) / (1 + a1 + a2)`, evaluated from the coefficients as stored. Near `z = 1`, with `a1` in `[-2, -1/2]` and `a2` near `-(1 + a1)`, both additions in `1 + a1 + a2` are exact (Sterbenz), and a factory section's numerator sum is of the size of that gap, so every design a factory accepts warm-starts, down to its floor. `reset(value)` zeroes the state instead when the DC gain is not finite, or when `|1 + a1 + a2|` is at most `6 eps` times both `1 + |a1| + |a2|` and `|b0 + b1 + b2|`: a hand-written section with a pole meant for `z = 1`, such as `{1, 0, 0, -(1 + p), p}`, stores a gap that is only the rounding error of `1 + p`, and the gain of order `1 / eps` it implies is an artifact, often of a pole just outside the unit circle.
 
 ### coefficients
 
@@ -266,7 +272,7 @@ There is no default constructor.
 
 - `Scalar process(Scalar x)`, filters one sample through all sections
 - `reset()`, resets all sections
-- `reset(Scalar value)`, steady-state initialization propagated through the cascade: each section is reset to the output of the one before it, and a section with no finite DC gain (as for `biquad::reset`) passes zero on
+- `reset(Scalar value)`, steady-state initialization propagated through the cascade: each section is reset to the output of the one before it, and a section with no finite stored DC gain (as for `biquad::reset`) passes zero on
 - `biquad<Scalar>& section(std::size_t i)` (and its `const` overload), access individual sections; `i` is not bounds-checked
 
 ## Convenience Design Functions
@@ -280,7 +286,7 @@ ctrlpp::expected<cascaded_biquad<Scalar, Order / 2>, dsp_error> make_butterworth
     Scalar sample_hz, Scalar resolution_factor = /* 3/4 */);
 ```
 
-Designs an `Order`-th order Butterworth low-pass filter as a cascade of `Order/2` biquad sections. Section `k` (from 0) is the bilinear low-pass section with `1 / Q_k = 2 cos(theta_k)`, `theta_k = pi (2k + 1) / (2 Order)`, every section pre-warped to the same `cutoff_hz`. Only even orders are available. `cutoff_hz` must lie in the open interval `(0, sample_hz / 2)` and every section above the [coefficient-resolution floor](#coefficient-resolution-floor) of `Scalar`.
+Designs an `Order`-th order Butterworth low-pass filter as a cascade of `Order/2` biquad sections. Section `k` (from 0) is the bilinear low-pass section with `1 / Q_k = 2 cos(theta_k)`, `theta_k = pi (2k + 1) / (2 Order)`, every section pre-warped to the same `cutoff_hz`, so the cascade runs from the lowest Q to the highest. Only even orders are available. `cutoff_hz` must lie in the open interval `(0, sample_hz / 2)` and every section above the [coefficient-resolution floor](#coefficient-resolution-floor) of `Scalar`.
 
 ### make_chebyshev1
 
@@ -291,7 +297,7 @@ ctrlpp::expected<cascaded_biquad<Scalar, Order / 2>, dsp_error> make_chebyshev1(
     Scalar sample_hz, Scalar ripple_db, Scalar resolution_factor = /* 3/4 */);
 ```
 
-Designs an `Order`-th order Chebyshev Type I low-pass filter with the specified passband ripple. `cutoff_hz` must lie in the open interval `(0, sample_hz / 2)` with every section above the [coefficient-resolution floor](#coefficient-resolution-floor) of `Scalar`, and `ripple_db` must be finite and strictly positive. The section with the smaller pole radius sets the floor, so it sits above the Butterworth floor of the same order. The prototype poles are `-sinh(v) sin(theta_k) +- j cosh(v) cos(theta_k)` with `v = asinh(1 / eps) / Order` and `eps = sqrt(10^(ripple_db / 10) - 1)` (formed through `expm1`). Since every order is even, the response starts at a ripple trough, and the first section is scaled so the DC gain is `1 / sqrt(1 + eps^2)` and the passband peak is 0 dB. A design that succeeds carries only finite coefficients.
+Designs an `Order`-th order Chebyshev Type I low-pass filter with the specified passband ripple. `cutoff_hz` must lie in the open interval `(0, sample_hz / 2)` with every section above the [coefficient-resolution floor](#coefficient-resolution-floor) of `Scalar`, and `ripple_db` must be finite and strictly positive. The section with the smaller pole radius sets the floor, so it sits above the Butterworth floor of the same order. The prototype poles are `-sinh(v) sin(theta_k) +- j cosh(v) cos(theta_k)` with `v = asinh(1 / eps) / Order` and `eps = sqrt(10^(ripple_db / 10) - 1)` (formed through `expm1`). The sections run, like `make_butterworth`'s, from the lowest Q to the highest: section `Order / 2 - 1 - k` holds the pole pair with `theta_k = pi (2k + 1) / (2 Order)`, so the pair nearest the imaginary axis comes last. Since every order is even, the response starts at a ripple trough, and the last section is scaled so the DC gain is `1 / sqrt(1 + eps^2)` and the passband peak is 0 dB. A ripple whose factor `eps` overflows is refused with `non_finite_input`. A design that succeeds carries only finite coefficients, but they are not checked for a pole radius below 1: from a ripple of about 120 to 145 dB in `float` and 295 to 320 dB in `double` (orders 8 down to 2 at `cutoff_hz / sample_hz = 0.1`) the highest-Q pair rounds onto the unit circle (`a2 == 1`, as `make_chebyshev1<2>(100.f, 1000.f, 380.f)` returns), and that section is undamped. A `notch` with a very large `q` (`1e8` in `float`) rounds the same way.
 
 ## vector_biquad
 

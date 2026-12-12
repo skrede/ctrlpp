@@ -1,7 +1,9 @@
 #ifndef HPP_GUARD_CTRLPP_SYSID_RECURSIVE_ARX_H
 #define HPP_GUARD_CTRLPP_SYSID_RECURSIVE_ARX_H
 
-// @cite ljung1999 -- Ljung, "System Identification: Theory for the User", 1999, Ch. 11
+// @cite ljung1999 -- Ljung, "System Identification: Theory for the User", 1999, Sec. 11.2, Eqs. (11.12a)-(11.12c),
+// p. 365 (the RLS recursion), on the ARX model of Sec. 4.2, Eq. (4.7). The model is y(t) = a1 y(t-1) + ... +
+// b1 u(t-1) + ..., so each a_k is the negative of Ljung's.
 
 #include "ctrlpp/sysid/rls.h"
 
@@ -56,31 +58,23 @@ public:
         return recursive_arx{validated_tag{}, std::move(*estimator)};
     }
 
-    // The history is written only once the estimator accepts the sample, since it is the next cycle's regressor.
+    // The history is the next cycle's regressor, so a finite sample enters it even when the estimator refuses it:
+    // the plant moved on regardless, and skipping it would pair samples that are not adjacent in time. A non-finite
+    // sample is kept out, since it would poison every regressor it reaches.
     ctrlpp::expected<void, recursive_arx_update_error> update(Scalar y, Scalar u)
     {
         if(!std::isfinite(u))
             return ctrlpp::unexpected(recursive_arx_update_error::non_finite_input);
 
-        Vector<Scalar, NP> phi = Vector<Scalar, NP>::Zero();
-
-        for(std::size_t i = 0; i < NA; ++i)
+        auto const applied = m_rls.update(y, regressor());
+        if(std::isfinite(y))
         {
-            std::size_t idx = (m_write_idx + NA - 1 - i) % NA;
-            phi(static_cast<Eigen::Index>(i)) = m_y_hist[idx];
+            m_y_hist[m_write_idx % NA] = y;
+            m_u_hist[m_write_idx % NB] = u;
+            ++m_write_idx;
         }
-        for(std::size_t i = 0; i < NB; ++i)
-        {
-            std::size_t idx = (m_write_idx + NB - 1 - i) % NB;
-            phi(static_cast<Eigen::Index>(NA + i)) = m_u_hist[idx];
-        }
-
-        if(const auto applied = m_rls.update(y, phi); !applied)
+        if(!applied)
             return ctrlpp::unexpected(forward_error(applied.error()));
-
-        m_y_hist[m_write_idx % NA] = y;
-        m_u_hist[m_write_idx % NB] = u;
-        ++m_write_idx;
         return {};
     }
 
@@ -126,6 +120,16 @@ private:
         , m_y_hist{}
         , m_u_hist{}
     {
+    }
+
+    Vector<Scalar, NP> regressor() const
+    {
+        Vector<Scalar, NP> phi = Vector<Scalar, NP>::Zero();
+        for(std::size_t i = 0; i < NA; ++i)
+            phi(static_cast<Eigen::Index>(i)) = m_y_hist[(m_write_idx + NA - 1 - i) % NA];
+        for(std::size_t i = 0; i < NB; ++i)
+            phi(static_cast<Eigen::Index>(NA + i)) = m_u_hist[(m_write_idx + NB - 1 - i) % NB];
+        return phi;
     }
 
     static constexpr recursive_arx_update_error forward_error(rls_update_error error)
